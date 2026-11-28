@@ -10,9 +10,13 @@ import { PriorityBadge } from "@/components/PriorityBadge";
 import { TaskCheck } from "@/components/TaskCheck";
 import { DueChip } from "@/components/DueChip";
 import { Tabs } from "@/components/Tabs";
+import { Button } from "@/components/ui/button";
+import { useTaskActions } from "@/features/tasks/TaskActionsContext";
+import { TaskMenu } from "@/features/tasks/TaskMenu";
 
 function ProjectCard({ project }: { project: Project }) {
-  const { toggleTask, addTask } = useWorkspace();
+  const { addTask } = useWorkspace();
+  const actions = useTaskActions();
   const [showDone, setShowDone] = useState(false);
   const [draft, setDraft] = useState("");
   const c = colorMap[project.color];
@@ -60,11 +64,21 @@ function ProjectCard({ project }: { project: Project }) {
 
       <ul className="border-t divide-y flex-1">
         {rows.map((t) => (
-          <li key={t.id} className="flex items-center gap-3 px-5 py-3 hover:bg-accent/40 transition-colors">
-            <TaskCheck done={t.done} onToggle={() => toggleTask(t.id)} label={t.title} />
-            <p className={cn("flex-1 min-w-0 text-sm truncate", t.done && "line-through text-muted-foreground")}>{t.title}</p>
+          <li key={t.id} className="group flex items-center gap-3 pl-5 pr-2 py-2.5 hover:bg-accent/40 transition-colors">
+            <TaskCheck done={t.done} onToggle={() => actions.toggle(t)} label={t.title} />
+            <button
+              onClick={() => actions.edit(t, project.name)}
+              title="Edit task"
+              className={cn(
+                "flex-1 min-w-0 text-left text-sm truncate hover:underline underline-offset-2 decoration-muted-foreground/40",
+                t.done && "line-through text-muted-foreground"
+              )}
+            >
+              {t.title}
+            </button>
             <DueChip due={t.due} done={t.done} className="hidden sm:inline-flex" />
             {!t.done && <PriorityBadge priority={t.priority} />}
+            <TaskMenu task={t} project={project.name} />
           </li>
         ))}
         {rows.length === 0 && <li className="px-5 py-6 text-sm text-muted-foreground text-center">No open tasks.</li>}
@@ -105,6 +119,7 @@ type Filter = "all" | "soon";
 
 export default function ProjectsPage() {
   const { projects } = useWorkspace();
+  const actions = useTaskActions();
   const [filter, setFilter] = useState<Filter>("all");
 
   const all = projects.flatMap((p) => p.tasks);
@@ -118,6 +133,7 @@ export default function ProjectsPage() {
         title="Projects"
         description={`${plural(projects.length, "project")} · ${plural(openCount, "open task")}`}
         actions={
+          <>
           <Tabs
             label="Filter projects"
             value={filter}
@@ -127,6 +143,10 @@ export default function ProjectsPage() {
               { value: "soon", label: "Due soon", count: soonCount },
             ]}
           />
+          <Button size="sm" onClick={() => actions.create()}>
+            <Plus /> New task
+          </Button>
+          </>
         }
       />
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4 lg:gap-5 items-start">

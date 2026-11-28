@@ -2,6 +2,8 @@ import { BrowserRouter, Routes, Route } from "react-router-dom";
 import { AuthProvider } from "@/features/auth/AuthContext";
 import { ThemeProvider } from "@/features/theme/ThemeContext";
 import { WorkspaceProvider } from "@/data/WorkspaceContext";
+import { ToastProvider } from "@/components/Toast";
+import { TaskActionsProvider } from "@/features/tasks/TaskActionsContext";
 import RequireAuth from "@/features/auth/RequireAuth";
 import LoginPage from "@/features/auth/LoginPage";
 import RegisterPage from "@/features/auth/RegisterPage";
@@ -25,7 +27,11 @@ export default function App() {
               element={
                 <RequireAuth>
                   <WorkspaceProvider>
-                    <AppShell />
+                    <ToastProvider>
+                      <TaskActionsProvider>
+                        <AppShell />
+                      </TaskActionsProvider>
+                    </ToastProvider>
                   </WorkspaceProvider>
                 </RequireAuth>
               }

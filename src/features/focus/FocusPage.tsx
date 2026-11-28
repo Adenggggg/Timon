@@ -9,6 +9,11 @@ import {
   ChevronDown,
   PartyPopper,
   ArrowUpRight,
+  Plus,
+  Pencil,
+  AlarmClock,
+  CalendarClock,
+  CalendarArrowUp,
 } from "lucide-react";
 import { useFocusPlan, type FocusTask } from "./useFocusPlan";
 import { useWorkspace } from "@/data/WorkspaceContext";
@@ -24,40 +29,53 @@ import { DueChip } from "@/components/DueChip";
 import { ProgressRing } from "@/components/ProgressRing";
 import { Avatar } from "@/components/Avatar";
 import { PageHeader, SectionLabel } from "@/components/PageHeader";
+import { Menu } from "@/components/Menu";
+import { useTaskActions } from "@/features/tasks/TaskActionsContext";
+import { TaskMenu } from "@/features/tasks/TaskMenu";
 
 const panel = "rounded-xl border bg-card shadow-xs";
 
-function TaskRow({ task, index, onToggle }: { task: FocusTask; index?: number; onToggle: () => void }) {
+function TaskRow({ task, index }: { task: FocusTask; index?: number }) {
+  const actions = useTaskActions();
   return (
     <div
       className={cn(
-        "group flex items-center gap-3.5 px-4 py-3.5 transition-colors hover:bg-accent/40",
+        "group flex items-center gap-3.5 pl-4 pr-2 py-3.5 transition-colors hover:bg-accent/40",
         task.done && "opacity-60"
       )}
     >
-      <TaskCheck done={task.done} onToggle={onToggle} label={task.title} />
+      <TaskCheck done={task.done} onToggle={() => actions.toggle(task)} label={task.title} />
       {index !== undefined && (
         <span className="hidden sm:block text-xs font-medium text-muted-foreground/60 w-5 tabular">
           {String(index).padStart(2, "0")}
         </span>
       )}
       <div className="flex-1 min-w-0">
-        <p className={cn("text-sm font-medium truncate", task.done && "line-through text-muted-foreground")}>
+        <button
+          onClick={() => actions.edit(task, task.project)}
+          className={cn(
+            "block max-w-full text-left text-sm font-medium truncate hover:underline underline-offset-2 decoration-muted-foreground/40",
+            task.done && "line-through text-muted-foreground"
+          )}
+          title="Edit task"
+        >
           {task.title}
-        </p>
+        </button>
         <div className="flex items-center gap-2 mt-1 flex-wrap">
           <ProjectTag name={task.project} color={task.color} />
           <DueChip due={task.due} done={task.done} />
         </div>
       </div>
       {!task.done && <PriorityBadge priority={task.priority} className="hidden sm:inline-flex" />}
+      <TaskMenu task={task} project={task.project} />
     </div>
   );
 }
 
 export default function FocusPage() {
   const { user } = useAuth();
-  const { emails, messages, projects, toggleTask } = useWorkspace();
+  const { emails, messages, projects } = useWorkspace();
+  const actions = useTaskActions();
   const { open, done } = useFocusPlan();
   const [showDone, setShowDone] = useState(false);
 
@@ -101,7 +119,17 @@ export default function FocusPage() {
 
   return (
     <div className="max-w-7xl mx-auto">
-      <PageHeader eyebrow={longDate()} title={`${greeting()}, ${firstName}`} description={summary} />
+      <PageHeader
+        eyebrow={longDate()}
+        title={`${greeting()}, ${firstName}`}
+        description={summary}
+        actions={
+          <Button onClick={() => actions.create()}>
+            <Plus /> New task
+            <kbd className="hidden sm:inline text-[10px] font-medium opacity-60 border border-current/30 rounded px-1 ml-1">N</kbd>
+          </Button>
+        }
+      />
 
       <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_20rem] gap-6 lg:gap-8">
         {/* Main column */}
@@ -140,11 +168,28 @@ export default function FocusPage() {
                   </div>
                 )}
 
-                <div className="flex items-center gap-2 mt-5">
-                  <Button onClick={() => toggleTask(next.id)}>
+                <div className="flex flex-wrap items-center gap-2 mt-5">
+                  <Button onClick={() => actions.toggle(next)}>
                     <Check /> Mark as done
                   </Button>
-                  <Button variant="ghost" asChild>
+                  <Menu
+                    label="Snooze task"
+                    entries={[
+                      { type: "label", label: "Snooze until" },
+                      { type: "item", label: "Tomorrow", icon: AlarmClock, onSelect: () => actions.snooze(next, "Tomorrow") },
+                      { type: "item", label: "Later this week", icon: CalendarClock, onSelect: () => actions.snooze(next, "This week") },
+                      { type: "item", label: "Next week", icon: CalendarArrowUp, onSelect: () => actions.snooze(next, "Next week") },
+                    ]}
+                    trigger={(props) => (
+                      <Button variant="outline" {...props} aria-label={undefined}>
+                        <AlarmClock /> Snooze
+                      </Button>
+                    )}
+                  />
+                  <Button variant="ghost" size="icon" onClick={() => actions.edit(next, next.project)} aria-label="Edit task">
+                    <Pencil />
+                  </Button>
+                  <Button variant="ghost" asChild className="sm:ml-auto">
                     <Link to="/projects">
                       Open project <ChevronRight />
                     </Link>
@@ -159,6 +204,9 @@ export default function FocusPage() {
               </div>
               <h2 className="text-lg font-semibold">You're all clear</h2>
               <p className="text-sm text-muted-foreground mt-1">Every task is done. Enjoy the calm, or plan what's next.</p>
+              <Button variant="outline" className="mt-5" onClick={() => actions.create()}>
+                <Plus /> Add a task
+              </Button>
             </section>
           )}
 
@@ -169,7 +217,7 @@ export default function FocusPage() {
               </SectionLabel>
               <div className={cn(panel, "divide-y overflow-hidden")}>
                 {soon.map((t, i) => (
-                  <TaskRow key={t.id} task={t} index={i + 2} onToggle={() => toggleTask(t.id)} />
+                  <TaskRow key={t.id} task={t} index={i + 2} />
                 ))}
               </div>
             </section>
@@ -180,7 +228,7 @@ export default function FocusPage() {
               <SectionLabel>Later</SectionLabel>
               <div className={cn(panel, "divide-y overflow-hidden")}>
                 {later.map((t, i) => (
-                  <TaskRow key={t.id} task={t} index={i + 2 + soon.length} onToggle={() => toggleTask(t.id)} />
+                  <TaskRow key={t.id} task={t} index={i + 2 + soon.length} />
                 ))}
               </div>
             </section>
@@ -199,7 +247,7 @@ export default function FocusPage() {
               {showDone && (
                 <div className={cn(panel, "divide-y overflow-hidden animate-in fade-in duration-200")}>
                   {done.map((t) => (
-                    <TaskRow key={t.id} task={t} onToggle={() => toggleTask(t.id)} />
+                    <TaskRow key={t.id} task={t} />
                   ))}
                 </div>
               )}

@@ -1,7 +1,9 @@
 import type { ReactNode } from "react";
-import { LogOut, Sun, Moon, Monitor, Mail, MessageSquare, CalendarDays, Hash } from "lucide-react";
+import { LogOut, RotateCcw, Sun, Moon, Monitor, Mail, MessageSquare, CalendarDays, Hash } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "@/features/auth/AuthContext";
+import { useWorkspace } from "@/data/WorkspaceContext";
+import { useToast } from "@/components/Toast";
 import { useTheme, type Theme } from "@/features/theme/ThemeContext";
 import { Avatar } from "@/components/Avatar";
 import { PageHeader } from "@/components/PageHeader";
@@ -36,6 +38,8 @@ const sources = [
 export default function SettingsPage() {
   const { user, logout } = useAuth();
   const { theme, setTheme } = useTheme();
+  const { resetDemoData } = useWorkspace();
+  const toast = useToast();
   const navigate = useNavigate();
 
   function handleLogout() {
@@ -99,6 +103,20 @@ export default function SettingsPage() {
               </li>
             ))}
           </ul>
+        </Section>
+
+        <Section title="Demo data" description="Your tasks and read state are saved in this browser. Reset to start over.">
+          <Button
+            variant="outline"
+            onClick={() => {
+              if (window.confirm("Reset all tasks, email and messages to the demo data? Your changes will be lost.")) {
+                resetDemoData();
+                toast({ message: "Demo data restored" });
+              }
+            }}
+          >
+            <RotateCcw /> Reset demo data
+          </Button>
         </Section>
 
         <Section title="Session" description="Sign out of Timon on this device.">
