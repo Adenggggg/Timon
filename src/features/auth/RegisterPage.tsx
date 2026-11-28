@@ -1,13 +1,13 @@
 import { useState, type FormEvent } from "react";
-import { Link, useNavigate } from "react-router-dom";
-import { Loader2 } from "lucide-react";
+import { Link, Navigate, useNavigate } from "react-router-dom";
+import { Loader2, MailCheck } from "lucide-react";
 import AuthLayout from "./AuthLayout";
 import { useAuth } from "./AuthContext";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 
 export default function RegisterPage() {
-  const { register } = useAuth();
+  const { user, register } = useAuth();
   const navigate = useNavigate();
 
   const [name, setName] = useState("");
@@ -15,6 +15,7 @@ export default function RegisterPage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [sentTo, setSentTo] = useState<string | null>(null);
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -27,13 +28,38 @@ export default function RegisterPage() {
 
     setSubmitting(true);
     try {
-      await register(name, email, password);
-      navigate("/", { replace: true });
+      const { needsConfirmation } = await register(name, email, password);
+      if (needsConfirmation) setSentTo(email.trim());
+      else navigate("/", { replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong.");
     } finally {
       setSubmitting(false);
     }
+  }
+
+  if (user) return <Navigate to="/" replace />;
+
+  if (sentTo) {
+    return (
+      <AuthLayout title="Check your email" subtitle="One more step before you can sign in.">
+        <div className="flex items-start gap-3 rounded-xl border bg-card p-4">
+          <span className="size-9 rounded-lg bg-brand-soft text-brand flex items-center justify-center shrink-0">
+            <MailCheck size={18} />
+          </span>
+          <p className="text-sm text-muted-foreground">
+            We sent a confirmation link to <span className="font-medium text-foreground">{sentTo}</span>. Open it to
+            activate your account, then come back and log in.
+          </p>
+        </div>
+        <p className="text-sm text-muted-foreground mt-8 text-center">
+          Confirmed already?{" "}
+          <Link to="/login" className="text-foreground font-medium hover:underline">
+            Log in
+          </Link>
+        </p>
+      </AuthLayout>
+    );
   }
 
   return (

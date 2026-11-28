@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Trash2, X } from "lucide-react";
 import { useWorkspace } from "@/data/WorkspaceContext";
-import type { DueLabel, Priority } from "@/data/mockData";
+import type { DueLabel, Priority } from "@/data/model";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import { Tabs } from "@/components/Tabs";
@@ -20,6 +20,7 @@ const DUE_OPTIONS: { value: DueLabel; label: string }[] = [
   { value: "Friday", label: "Friday" },
   { value: "This week", label: "This week" },
   { value: "Next week", label: "Next week" },
+  { value: "Later", label: "Later" },
 ];
 
 const selectClass =

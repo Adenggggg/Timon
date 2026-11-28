@@ -1,5 +1,5 @@
 import { cn } from "@/lib/utils";
-import { priorityLabel, priorityStyle, type Priority } from "@/data/mockData";
+import { priorityLabel, priorityStyle, type Priority } from "@/data/model";
 
 export function PriorityBadge({ priority, className }: { priority: Priority; className?: string }) {
   return (

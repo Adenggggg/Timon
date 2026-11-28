@@ -1,8 +1,8 @@
 import { useState, type FormEvent } from "react";
 import { Plus, ChevronDown, Flame } from "lucide-react";
 import { useWorkspace } from "@/data/WorkspaceContext";
-import { colorMap, type Project } from "@/data/mockData";
-import { DUE_ORDER } from "@/features/focus/useFocusPlan";
+import { colorMap, type Project } from "@/data/model";
+import { byUrgency } from "@/features/focus/useFocusPlan";
 import { cn } from "@/lib/utils";
 import { plural } from "@/lib/format";
 import { PageHeader } from "@/components/PageHeader";
@@ -21,7 +21,7 @@ function ProjectCard({ project }: { project: Project }) {
   const [draft, setDraft] = useState("");
   const c = colorMap[project.color];
 
-  const open = project.tasks.filter((t) => !t.done).sort((a, b) => DUE_ORDER[a.due] - DUE_ORDER[b.due]);
+  const open = project.tasks.filter((t) => !t.done).sort(byUrgency);
   const done = project.tasks.filter((t) => t.done);
   const pct = project.tasks.length ? Math.round((done.length / project.tasks.length) * 100) : 0;
 

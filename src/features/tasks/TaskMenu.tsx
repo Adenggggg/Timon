@@ -1,5 +1,5 @@
 import { MoreHorizontal, Pencil, Trash2, AlarmClock, CalendarClock, CalendarArrowUp, Undo2 } from "lucide-react";
-import type { DueLabel, Task } from "@/data/mockData";
+import type { DueLabel, Task } from "@/data/model";
 import { Menu, type MenuEntry } from "@/components/Menu";
 import { cn } from "@/lib/utils";
 import { useTaskActions } from "./TaskActionsContext";

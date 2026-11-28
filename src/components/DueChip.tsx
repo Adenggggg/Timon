@@ -1,6 +1,6 @@
 import { Clock } from "lucide-react";
 import { cn } from "@/lib/utils";
-import type { DueLabel } from "@/data/mockData";
+import type { DueLabel } from "@/data/model";
 
 const text: Record<DueLabel, string> = {
   Yesterday: "Overdue",
@@ -9,6 +9,7 @@ const text: Record<DueLabel, string> = {
   Friday: "Friday",
   "This week": "This week",
   "Next week": "Next week",
+  Later: "Later",
 };
 
 export function DueChip({ due, done = false, className }: { due: DueLabel; done?: boolean; className?: string }) {

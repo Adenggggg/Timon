@@ -1,5 +1,5 @@
 import { cn } from "@/lib/utils";
-import { colorMap, type ProjectColor } from "@/data/mockData";
+import { colorMap, type ProjectColor } from "@/data/model";
 
 export function ProjectTag({
   name,

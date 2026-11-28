@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { MessageSquare, MessagesSquare, ListPlus, Check, CheckCheck, MailWarning } from "lucide-react";
 import { useWorkspace } from "@/data/WorkspaceContext";
-import type { Channel, ProjectColor } from "@/data/mockData";
+import type { Channel, ProjectColor } from "@/data/model";
 import { cn } from "@/lib/utils";
 import { plural } from "@/lib/format";
 import { Button } from "@/components/ui/button";

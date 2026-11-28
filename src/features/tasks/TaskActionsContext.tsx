@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useWorkspace } from "@/data/WorkspaceContext";
-import type { DueLabel, Task } from "@/data/mockData";
+import type { DueLabel, Task } from "@/data/model";
 import { useToast } from "@/components/Toast";
 import { TaskDialog, type TaskDraft } from "./TaskDialog";
 
@@ -22,6 +22,7 @@ const snoozeText: Record<DueLabel, string> = {
   Friday: "Friday",
   "This week": "later this week",
   "Next week": "next week",
+  Later: "later",
 };
 
 function isTyping(el: EventTarget | null) {
@@ -53,11 +54,11 @@ export function TaskActionsProvider({ children }: { children: ReactNode }) {
         if (removed) toast({ message: "Task deleted", action: { label: "Undo", onClick: () => ws.restoreTask(removed) } });
       },
       snooze: (task, until) => {
-        const previous = task.due;
+        const previous = task.dueDate;
         ws.snoozeTask(task.id, until);
         toast({
           message: `Snoozed until ${snoozeText[until]}`,
-          action: { label: "Undo", onClick: () => ws.snoozeTask(task.id, previous) },
+          action: { label: "Undo", onClick: () => ws.updateTask(task.id, { dueDate: previous }) },
         });
       },
       edit: (task, project) =>

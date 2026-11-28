@@ -1,19 +1,19 @@
 import { useState, type FormEvent } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
-import { Loader2, Info } from "lucide-react";
+import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
+import { Loader2 } from "lucide-react";
 import AuthLayout from "./AuthLayout";
 import { useAuth } from "./AuthContext";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 
 export default function LoginPage() {
-  const { login } = useAuth();
+  const { user, login } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const from = (location.state as { from?: string } | null)?.from ?? "/";
 
-  const [email, setEmail] = useState("alex@timon.app");
-  const [password, setPassword] = useState("password");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -31,13 +31,10 @@ export default function LoginPage() {
     }
   }
 
+  if (user) return <Navigate to={from} replace />;
+
   return (
     <AuthLayout title="Welcome back" subtitle="Log in to see what deserves your attention today.">
-      <div className="flex items-start gap-2.5 rounded-lg bg-brand-soft text-sm px-3.5 py-3 mb-6">
-        <Info size={15} className="text-brand shrink-0 mt-0.5" />
-        <p className="text-foreground/80">The demo account is pre-filled — just hit Log in.</p>
-      </div>
-
       <form onSubmit={handleSubmit} className="space-y-4">
         <div>
           <Label htmlFor="email">Email</Label>

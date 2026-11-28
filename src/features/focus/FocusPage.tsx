@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import { useFocusPlan, type FocusTask } from "./useFocusPlan";
 import { useWorkspace } from "@/data/WorkspaceContext";
-import { colorMap } from "@/data/mockData";
+import { colorMap } from "@/data/model";
 import { useAuth } from "@/features/auth/AuthContext";
 import { greeting, longDate, plural } from "@/lib/format";
 import { cn } from "@/lib/utils";

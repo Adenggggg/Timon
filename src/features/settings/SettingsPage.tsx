@@ -1,5 +1,5 @@
-import type { ReactNode } from "react";
-import { LogOut, RotateCcw, Sun, Moon, Monitor, Mail, MessageSquare, CalendarDays, Hash } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { LogOut, Loader2, RotateCcw, Sun, Moon, Monitor, MessageSquare, CalendarDays, Hash } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "@/features/auth/AuthContext";
 import { useWorkspace } from "@/data/WorkspaceContext";
@@ -9,6 +9,7 @@ import { Avatar } from "@/components/Avatar";
 import { PageHeader } from "@/components/PageHeader";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { GmailConnection } from "./GmailConnection";
 
 function Section({ title, description, children }: { title: string; description?: string; children: ReactNode }) {
   return (
@@ -28,8 +29,7 @@ const themes: { value: Theme; label: string; icon: typeof Sun }[] = [
   { value: "system", label: "System", icon: Monitor },
 ];
 
-const sources = [
-  { name: "Gmail", detail: "Email, threads and labels", icon: Mail, tone: "bg-red-100 text-red-600 dark:bg-red-500/15 dark:text-red-300" },
+const comingSoon = [
   { name: "Slack", detail: "DMs and mentions", icon: Hash, tone: "bg-violet-100 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300" },
   { name: "Google Calendar", detail: "Meetings and focus blocks", icon: CalendarDays, tone: "bg-sky-100 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300" },
   { name: "SMS", detail: "Text messages", icon: MessageSquare, tone: "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300" },
@@ -40,10 +40,11 @@ export default function SettingsPage() {
   const { theme, setTheme } = useTheme();
   const { resetDemoData } = useWorkspace();
   const toast = useToast();
+  const [resetting, setResetting] = useState(false);
   const navigate = useNavigate();
 
-  function handleLogout() {
-    logout();
+  async function handleLogout() {
+    await logout();
     navigate("/login", { replace: true });
   }
 
@@ -88,7 +89,8 @@ export default function SettingsPage() {
 
         <Section title="Connected sources" description="Timon reads these to figure out what you should work on next.">
           <ul className="divide-y rounded-xl border">
-            {sources.map((s) => (
+            <GmailConnection />
+            {comingSoon.map((s) => (
               <li key={s.name} className="flex items-center gap-3 px-4 py-3">
                 <span className={cn("size-9 rounded-lg flex items-center justify-center shrink-0", s.tone)}>
                   <s.icon size={17} />
@@ -105,17 +107,24 @@ export default function SettingsPage() {
           </ul>
         </Section>
 
-        <Section title="Demo data" description="Your tasks and read state are saved in this browser. Reset to start over.">
+        <Section title="Demo data" description="Your workspace is saved to your account. Resetting restores the sample tasks and messages (and sample emails if Gmail isn't connected). Real Gmail mail is never touched.">
           <Button
             variant="outline"
-            onClick={() => {
-              if (window.confirm("Reset all tasks, email and messages to the demo data? Your changes will be lost.")) {
-                resetDemoData();
+            disabled={resetting}
+            onClick={async () => {
+              if (!window.confirm("Reset tasks and messages to the demo data? Your task changes will be lost. Synced Gmail mail is kept.")) return;
+              setResetting(true);
+              try {
+                await resetDemoData();
                 toast({ message: "Demo data restored" });
+              } catch (e) {
+                toast({ message: `Reset failed: ${e instanceof Error ? e.message : "network error"}` });
+              } finally {
+                setResetting(false);
               }
             }}
           >
-            <RotateCcw /> Reset demo data
+            {resetting ? <Loader2 className="animate-spin" /> : <RotateCcw />} Reset demo data
           </Button>
         </Section>
 

@@ -1,15 +1,11 @@
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import {
-  emails as seedEmails,
-  messages as seedMessages,
-  projects as seedProjects,
-  type Email,
-  type Message,
-  type Project,
-  type Task,
-  type Priority,
-  type DueLabel,
-} from "./mockData";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { AlertTriangle, Loader2 } from "lucide-react";
+import type { Email, GmailStatus, Message, Project, Task, Priority, DueLabel } from "./model";
+import { plural } from "@/lib/format";
+import * as api from "./api";
+import { dueDateFor, dueLabelFor } from "@/lib/dates";
+import { useToast } from "@/components/Toast";
+import { Button } from "@/components/ui/button";
 
 export interface TaskInput {
   title: string;
@@ -22,7 +18,10 @@ export interface TaskPatch {
   title?: string;
   project?: string;
   priority?: Priority;
+  /** Relative label from the UI; converted to a date. Ignored if unchanged. */
   due?: DueLabel;
+  /** Exact date (wins over `due`), e.g. when undoing a snooze. */
+  dueDate?: string | null;
   done?: boolean;
 }
 
@@ -38,7 +37,7 @@ interface WorkspaceValue {
   messages: Message[];
   projects: Project[];
   toggleTask: (taskId: number) => void;
-  addTask: (task: TaskInput) => number;
+  addTask: (task: TaskInput) => void;
   updateTask: (taskId: number, patch: TaskPatch) => void;
   deleteTask: (taskId: number) => RemovedTask | null;
   restoreTask: (removed: RemovedTask) => void;
@@ -47,28 +46,23 @@ interface WorkspaceValue {
   setMessageUnread: (id: number, unread: boolean) => void;
   markAllEmailsRead: () => void;
   markAllMessagesRead: () => void;
-  resetDemoData: () => void;
+  resetDemoData: () => Promise<void>;
+
+  /** null when Gmail isn't connected. */
+  gmail: GmailStatus | null;
+  gmailSyncing: boolean;
+  /** Redirects the browser to Google's consent screen. */
+  connectGmail: () => Promise<void>;
+  /** Pull new mail. `silent` hides "up to date" toasts (used for background syncs). */
+  syncGmail: (opts?: { silent?: boolean }) => Promise<void>;
+  disconnectGmail: () => Promise<void>;
 }
 
-interface Persisted {
-  emails: Email[];
-  messages: Message[];
-  projects: Project[];
-}
+const WorkspaceContext = createContext<WorkspaceValue | undefined>(undefined);
 
-// Bump the version when the mock data shape changes so stale saves are ignored.
-const STORAGE_KEY = "timon.workspace.v1";
-
-function load(): Persisted | null {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return null;
-    const data = JSON.parse(raw) as Persisted;
-    return Array.isArray(data.projects) && Array.isArray(data.emails) && Array.isArray(data.messages) ? data : null;
-  } catch {
-    return null;
-  }
-}
+const REFETCH_AFTER_MS = 30_000;
+/** Background Gmail sync when the last one is older than this. */
+const GMAIL_STALE_MS = 5 * 60_000;
 
 function findTask(projects: Project[], taskId: number) {
   for (const p of projects) {
@@ -78,101 +72,268 @@ function findTask(projects: Project[], taskId: number) {
   return null;
 }
 
-const nextTaskId = (projects: Project[]) =>
-  Math.max(0, ...projects.flatMap((p) => p.tasks.map((t) => t.id))) + 1;
-
-const WorkspaceContext = createContext<WorkspaceValue | undefined>(undefined);
-
 /**
- * Workspace state seeded from mock data and saved to localStorage.
- * Swap these setters for API calls once real integrations land.
+ * The signed-in user's workspace, loaded from Supabase.
+ * Mutations update local state immediately (optimistic) and then persist;
+ * if a write fails we show an error and re-sync from the server.
  */
 export function WorkspaceProvider({ children }: { children: ReactNode }) {
-  const [initial] = useState(load);
-  const [emails, setEmails] = useState(initial?.emails ?? seedEmails);
-  const [messages, setMessages] = useState(initial?.messages ?? seedMessages);
-  const [projects, setProjects] = useState(initial?.projects ?? seedProjects);
+  const toast = useToast();
+  const [data, setData] = useState<api.WorkspaceData | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const lastFetch = useRef(0);
+  // New tasks get a temporary negative id until the insert returns the real one.
+  const pendingIds = useRef(new Map<number, Promise<number>>());
+  const tempId = useRef(-1);
+
+  const load = useCallback(async () => {
+    lastFetch.current = Date.now();
+    try {
+      setData(await api.fetchWorkspace());
+      setLoadError(null);
+    } catch (e) {
+      setLoadError(e instanceof Error ? e.message : String(e));
+    }
+  }, []);
 
   useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({ emails, messages, projects }));
-    } catch {
-      // storage full or unavailable — state still works for this session
-    }
-  }, [emails, messages, projects]);
+    load();
+  }, [load]);
 
-  const value = useMemo<WorkspaceValue>(() => {
-    const mapTask = (taskId: number, fn: (t: Task) => Task) =>
-      setProjects((ps) => ps.map((p) => ({ ...p, tasks: p.tasks.map((t) => (t.id === taskId ? fn(t) : t)) })));
+  // ── Gmail ──
+  const [gmailSyncing, setGmailSyncing] = useState(false);
+  const syncInFlight = useRef(false);
+  const lastAutoSync = useRef(0);
+
+  const syncGmail = useCallback(
+    async ({ silent = false }: { silent?: boolean } = {}) => {
+      if (syncInFlight.current) return;
+      syncInFlight.current = true;
+      setGmailSyncing(true);
+      try {
+        const r = await api.syncGmail();
+        await load();
+        if (r.status === "needs_reauth") {
+          toast({ message: "Gmail access expired. Reconnect it in Settings." });
+        } else if (r.added > 0) {
+          toast({ message: `${plural(r.added, "new email")} from Gmail` });
+        } else if (!silent) {
+          toast({ message: "Inbox is up to date" });
+        }
+      } catch (e) {
+        if (silent) console.warn("Background Gmail sync failed:", e);
+        else toast({ message: `Gmail sync failed: ${e instanceof Error ? e.message : "network error"}` });
+      } finally {
+        syncInFlight.current = false;
+        setGmailSyncing(false);
+      }
+    },
+    [load, toast]
+  );
+
+  // Auto-sync on load / tab focus when the last sync is stale (at most once per GMAIL_STALE_MS).
+  const gmailStatus = data?.gmail;
+  useEffect(() => {
+    if (!gmailStatus || gmailStatus.status !== "active") return;
+    const last = gmailStatus.lastSyncedAt ? Date.parse(gmailStatus.lastSyncedAt) : 0;
+    const now = Date.now();
+    if (now - last < GMAIL_STALE_MS || now - lastAutoSync.current < GMAIL_STALE_MS) return;
+    lastAutoSync.current = now;
+    syncGmail({ silent: true });
+  }, [gmailStatus, syncGmail]);
+
+  // Re-sync when the tab regains focus: picks up changes from other devices and
+  // re-derives "Today"/"Overdue" labels if the date rolled over.
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === "visible" && Date.now() - lastFetch.current > REFETCH_AFTER_MS) load();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [load]);
+
+  const value = useMemo<WorkspaceValue | null>(() => {
+    if (!data) return null;
+    const { projects, emails, messages, gmail } = data;
+
+    const setProjects = (fn: (ps: Project[]) => Project[]) => setData((d) => (d ? { ...d, projects: fn(d.projects) } : d));
+    const setEmails = (fn: (es: Email[]) => Email[]) => setData((d) => (d ? { ...d, emails: fn(d.emails) } : d));
+    const setMessages = (fn: (ms: Message[]) => Message[]) => setData((d) => (d ? { ...d, messages: fn(d.messages) } : d));
+
+    /** Run a server write; on failure tell the user and reload the truth. */
+    const persist = (write: () => Promise<unknown>) => {
+      write().catch((e: unknown) => {
+        toast({ message: `Couldn't save: ${e instanceof Error ? e.message : "network error"}` });
+        load();
+      });
+    };
+    const realId = async (id: number) => (id < 0 ? await pendingIds.current.get(id)! : id);
+    const projectId = (name: string) => projects.find((p) => p.name === name)?.id;
+
+    const patchTask = (taskId: number, patch: TaskPatch) => {
+      const found = findTask(projects, taskId);
+      if (!found) return;
+      const { task } = found;
+
+      const fields: api.TaskFields = {};
+      if (patch.title !== undefined) fields.title = patch.title;
+      if (patch.priority !== undefined) fields.priority = patch.priority;
+      if (patch.done !== undefined) fields.done = patch.done;
+      if (patch.dueDate !== undefined) fields.due_date = patch.dueDate;
+      else if (patch.due !== undefined && patch.due !== task.due) fields.due_date = dueDateFor(patch.due);
+      const target = patch.project && patch.project !== found.project.name ? projects.find((p) => p.name === patch.project) : undefined;
+      if (target) fields.project_id = target.id;
+      if (Object.keys(fields).length === 0) return;
+
+      const updated: Task = {
+        ...task,
+        title: fields.title ?? task.title,
+        priority: fields.priority ?? task.priority,
+        done: fields.done ?? task.done,
+        dueDate: fields.due_date !== undefined ? fields.due_date : task.dueDate,
+      };
+      updated.due = dueLabelFor(updated.dueDate);
+
+      setProjects((ps) =>
+        ps.map((p) => {
+          if (target) {
+            if (p.id === found.project.id) return { ...p, tasks: p.tasks.filter((t) => t.id !== taskId) };
+            if (p.id === target.id) return { ...p, tasks: [...p.tasks, updated] };
+            return p;
+          }
+          return p.id === found.project.id ? { ...p, tasks: p.tasks.map((t) => (t.id === taskId ? updated : t)) } : p;
+        })
+      );
+      persist(async () => api.updateTask(await realId(taskId), fields));
+    };
 
     return {
       emails,
       messages,
       projects,
 
-      toggleTask: (taskId) => mapTask(taskId, (t) => ({ ...t, done: !t.done })),
-
-      addTask: ({ title, project, priority = "medium", due = "This week" }) => {
-        const id = nextTaskId(projects);
-        setProjects((ps) => {
-          const target = ps.some((p) => p.name === project) ? project : ps[ps.length - 1]?.name;
-          return ps.map((p) =>
-            p.name === target ? { ...p, tasks: [...p.tasks, { id, title, priority, due, done: false }] } : p
-          );
-        });
-        return id;
+      toggleTask: (taskId) => {
+        const t = findTask(projects, taskId)?.task;
+        if (t) patchTask(taskId, { done: !t.done });
       },
 
-      updateTask: (taskId, { project, ...fields }) =>
-        setProjects((ps) => {
-          const found = findTask(ps, taskId);
-          if (!found) return ps;
-          const updated = { ...found.task, ...fields };
-          // Same project: update in place to keep ordering stable.
-          if (!project || project === found.project.name) {
-            return ps.map((p) =>
-              p.id === found.project.id ? { ...p, tasks: p.tasks.map((t) => (t.id === taskId ? updated : t)) } : p
-            );
-          }
-          // Moved: remove from the old project, append to the new one.
-          return ps.map((p) => {
-            if (p.id === found.project.id) return { ...p, tasks: p.tasks.filter((t) => t.id !== taskId) };
-            if (p.name === project) return { ...p, tasks: [...p.tasks, updated] };
-            return p;
+      addTask: ({ title, project, priority = "medium", due = "This week" }) => {
+        const pid = projectId(project) ?? projects[projects.length - 1]?.id;
+        if (pid === undefined) return;
+        const id = tempId.current--;
+        const dueDate = dueDateFor(due);
+        const optimistic: Task = { id, title, priority, done: false, dueDate, due: dueLabelFor(dueDate) };
+        setProjects((ps) => ps.map((p) => (p.id === pid ? { ...p, tasks: [...p.tasks, optimistic] } : p)));
+
+        const insert = api.insertTask({ project_id: pid, title, priority, due_date: dueDate });
+        const idPromise = insert.then((t) => t.id);
+        idPromise.catch(() => {}); // failure is reported below; this copy just must not be "unhandled"
+        pendingIds.current.set(id, idPromise);
+        insert
+          .then((saved) =>
+            setProjects((ps) => ps.map((p) => ({ ...p, tasks: p.tasks.map((t) => (t.id === id ? { ...t, id: saved.id } : t)) })))
+          )
+          .catch((e: unknown) => {
+            toast({ message: `Couldn't add task: ${e instanceof Error ? e.message : "network error"}` });
+            load();
           });
-        }),
+        // Entries are kept for the session so stale references (e.g. an undo toast) still resolve.
+      },
+
+      updateTask: patchTask,
 
       deleteTask: (taskId) => {
         const found = findTask(projects, taskId);
         if (!found) return null;
         setProjects((ps) => ps.map((p) => ({ ...p, tasks: p.tasks.filter((t) => t.id !== taskId) })));
+        persist(async () => api.deleteTask(await realId(taskId)));
         return { task: found.task, project: found.project.name, index: found.index };
       },
 
-      restoreTask: ({ task, project, index }) =>
+      restoreTask: ({ task, project, index }) => {
+        const pid = projectId(project);
+        if (pid === undefined) return;
         setProjects((ps) =>
           ps.map((p) => {
-            if (p.name !== project || p.tasks.some((t) => t.id === task.id)) return p;
+            if (p.id !== pid || p.tasks.some((t) => t.id === task.id)) return p;
             const tasks = [...p.tasks];
             tasks.splice(Math.min(index, tasks.length), 0, task);
             return { ...p, tasks };
           })
-        ),
+        );
+        persist(async () =>
+          api.insertTask({
+            id: await realId(task.id),
+            project_id: pid,
+            title: task.title,
+            done: task.done,
+            priority: task.priority,
+            due_date: task.dueDate,
+          })
+        );
+      },
 
-      snoozeTask: (taskId, until) => mapTask(taskId, (t) => ({ ...t, due: until })),
+      snoozeTask: (taskId, until) => patchTask(taskId, { due: until }),
 
-      setEmailUnread: (id, unread) => setEmails((es) => es.map((e) => (e.id === id ? { ...e, unread } : e))),
-      setMessageUnread: (id, unread) => setMessages((ms) => ms.map((m) => (m.id === id ? { ...m, unread } : m))),
-      markAllEmailsRead: () => setEmails((es) => es.map((e) => ({ ...e, unread: false }))),
-      markAllMessagesRead: () => setMessages((ms) => ms.map((m) => ({ ...m, unread: false }))),
+      setEmailUnread: (id, unread) => {
+        setEmails((es) => es.map((e) => (e.id === id ? { ...e, unread } : e)));
+        persist(() => api.setEmailsUnread([id], unread));
+      },
+      setMessageUnread: (id, unread) => {
+        setMessages((ms) => ms.map((m) => (m.id === id ? { ...m, unread } : m)));
+        persist(() => api.setMessagesUnread([id], unread));
+      },
+      markAllEmailsRead: () => {
+        const ids = emails.filter((e) => e.unread).map((e) => e.id);
+        setEmails((es) => es.map((e) => ({ ...e, unread: false })));
+        persist(() => api.setEmailsUnread(ids, false));
+      },
+      markAllMessagesRead: () => {
+        const ids = messages.filter((m) => m.unread).map((m) => m.id);
+        setMessages((ms) => ms.map((m) => ({ ...m, unread: false })));
+        persist(() => api.setMessagesUnread(ids, false));
+      },
 
-      resetDemoData: () => {
-        setEmails(seedEmails);
-        setMessages(seedMessages);
-        setProjects(seedProjects);
+      resetDemoData: async () => {
+        await api.resetDemoData();
+        await load();
+      },
+
+      gmail,
+      gmailSyncing,
+      syncGmail,
+      connectGmail: async () => {
+        window.location.assign(await api.startGmailConnect());
+      },
+      disconnectGmail: async () => {
+        await api.disconnectGmail();
+        await load();
       },
     };
-  }, [emails, messages, projects]);
+  }, [data, load, toast, gmailSyncing, syncGmail]);
+
+  if (!value) {
+    return (
+      <div className="h-dvh w-full bg-background flex items-center justify-center p-6">
+        {loadError ? (
+          <div className="max-w-sm text-center">
+            <div className="size-11 rounded-full bg-destructive/10 text-destructive flex items-center justify-center mx-auto mb-3">
+              <AlertTriangle size={20} />
+            </div>
+            <p className="font-medium">Couldn't load your workspace</p>
+            <p className="text-sm text-muted-foreground mt-1 break-words">{loadError}</p>
+            <Button className="mt-5" onClick={load}>
+              Try again
+            </Button>
+          </div>
+        ) : (
+          <div className="flex items-center gap-2.5 text-sm text-muted-foreground">
+            <Loader2 size={16} className="animate-spin" /> Loading your workspace…
+          </div>
+        )}
+      </div>
+    );
+  }
 
   return <WorkspaceContext.Provider value={value}>{children}</WorkspaceContext.Provider>;
 }

@@ -1,9 +1,12 @@
+import type { ReactNode } from "react";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
-import { AuthProvider } from "@/features/auth/AuthContext";
+import { AuthProvider, useAuth } from "@/features/auth/AuthContext";
 import { ThemeProvider } from "@/features/theme/ThemeContext";
 import { WorkspaceProvider } from "@/data/WorkspaceContext";
 import { ToastProvider } from "@/components/Toast";
 import { TaskActionsProvider } from "@/features/tasks/TaskActionsContext";
+import { isSupabaseConfigured } from "@/lib/supabase";
+import SetupRequired from "@/features/setup/SetupRequired";
 import RequireAuth from "@/features/auth/RequireAuth";
 import LoginPage from "@/features/auth/LoginPage";
 import RegisterPage from "@/features/auth/RegisterPage";
@@ -14,37 +17,53 @@ import MessagesPage from "@/features/messages/MessagesPage";
 import ProjectsPage from "@/features/projects/ProjectsPage";
 import SettingsPage from "@/features/settings/SettingsPage";
 
+/** Keyed by user id so switching accounts never shows the previous user's data. */
+function UserWorkspace({ children }: { children: ReactNode }) {
+  const { user } = useAuth();
+  return (
+    <WorkspaceProvider key={user?.id}>
+      <TaskActionsProvider>{children}</TaskActionsProvider>
+    </WorkspaceProvider>
+  );
+}
+
 export default function App() {
+  if (!isSupabaseConfigured) {
+    return (
+      <ThemeProvider>
+        <SetupRequired />
+      </ThemeProvider>
+    );
+  }
+
   return (
     <ThemeProvider>
-      <AuthProvider>
-        <BrowserRouter>
-          <Routes>
-            <Route path="/login" element={<LoginPage />} />
-            <Route path="/register" element={<RegisterPage />} />
+      <ToastProvider>
+        <AuthProvider>
+          <BrowserRouter>
+            <Routes>
+              <Route path="/login" element={<LoginPage />} />
+              <Route path="/register" element={<RegisterPage />} />
 
-            <Route
-              element={
-                <RequireAuth>
-                  <WorkspaceProvider>
-                    <ToastProvider>
-                      <TaskActionsProvider>
-                        <AppShell />
-                      </TaskActionsProvider>
-                    </ToastProvider>
-                  </WorkspaceProvider>
-                </RequireAuth>
-              }
-            >
-              <Route index element={<FocusPage />} />
-              <Route path="inbox" element={<InboxPage />} />
-              <Route path="messages" element={<MessagesPage />} />
-              <Route path="projects" element={<ProjectsPage />} />
-              <Route path="settings" element={<SettingsPage />} />
-            </Route>
-          </Routes>
-        </BrowserRouter>
-      </AuthProvider>
+              <Route
+                element={
+                  <RequireAuth>
+                    <UserWorkspace>
+                      <AppShell />
+                    </UserWorkspace>
+                  </RequireAuth>
+                }
+              >
+                <Route index element={<FocusPage />} />
+                <Route path="inbox" element={<InboxPage />} />
+                <Route path="messages" element={<MessagesPage />} />
+                <Route path="projects" element={<ProjectsPage />} />
+                <Route path="settings" element={<SettingsPage />} />
+              </Route>
+            </Routes>
+          </BrowserRouter>
+        </AuthProvider>
+      </ToastProvider>
     </ThemeProvider>
   );
 }

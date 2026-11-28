@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { Search, Inbox as InboxIcon, MailOpen, Mail, ListPlus, Check, CheckCheck } from "lucide-react";
+import { Search, Inbox as InboxIcon, MailOpen, Mail, ListPlus, Check, CheckCheck, RefreshCw, ExternalLink, Info, AlertTriangle, Loader2 } from "lucide-react";
 import { useWorkspace } from "@/data/WorkspaceContext";
-import type { ProjectColor } from "@/data/mockData";
+import type { ProjectColor } from "@/data/model";
 import { cn } from "@/lib/utils";
-import { plural } from "@/lib/format";
+import { plural, timeAgo } from "@/lib/format";
+import { gmailThreadUrl } from "@/data/api";
+import { useToast } from "@/components/Toast";
 import { Button } from "@/components/ui/button";
 import { Avatar } from "@/components/Avatar";
 import { PriorityBadge } from "@/components/PriorityBadge";
@@ -16,7 +18,20 @@ import { Tabs } from "@/components/Tabs";
 type Filter = "all" | "unread" | "important";
 
 export default function InboxPage() {
-  const { emails, projects, setEmailUnread, markAllEmailsRead, addTask } = useWorkspace();
+  const { emails, projects, setEmailUnread, markAllEmailsRead, addTask, gmail, gmailSyncing, syncGmail, connectGmail } = useWorkspace();
+  const toast = useToast();
+  const [connecting, setConnecting] = useState(false);
+  const needsReauth = gmail?.status === "needs_reauth";
+
+  async function connect() {
+    setConnecting(true);
+    try {
+      await connectGmail(); // navigates to Google
+    } catch (e) {
+      toast({ message: `Couldn't start Gmail sign-in: ${e instanceof Error ? e.message : "network error"}` });
+      setConnecting(false);
+    }
+  }
   const [params, setParams] = useSearchParams();
   const [filter, setFilter] = useState<Filter>("all");
   const [q, setQ] = useState("");
@@ -51,15 +66,55 @@ export default function InboxPage() {
     <div className="max-w-6xl mx-auto">
       <PageHeader
         title="Inbox"
-        description={unreadCount ? `${plural(unreadCount, "unread email")} · ${importantCount} marked important` : "You're all caught up."}
+        description={
+          <>
+            {unreadCount ? `${plural(unreadCount, "unread email")} · ${importantCount} marked important` : "You're all caught up."}
+            {gmail && (
+              <span className="block text-xs mt-0.5">
+                {gmail.email}
+                {gmail.lastSyncedAt && ` · synced ${timeAgo(gmail.lastSyncedAt)}`}
+              </span>
+            )}
+          </>
+        }
         actions={
-          unreadCount > 0 && (
-            <Button variant="outline" size="sm" onClick={markAllEmailsRead}>
-              <CheckCheck /> Mark all read
-            </Button>
-          )
+          <>
+            {gmail && !needsReauth && (
+              <Button variant="outline" size="sm" onClick={() => syncGmail()} disabled={gmailSyncing}>
+                <RefreshCw className={gmailSyncing ? "animate-spin" : ""} /> {gmailSyncing ? "Syncing…" : "Sync"}
+              </Button>
+            )}
+            {unreadCount > 0 && (
+              <Button variant="outline" size="sm" onClick={markAllEmailsRead}>
+                <CheckCheck /> Mark all read
+              </Button>
+            )}
+          </>
         }
       />
+
+      {(!gmail || needsReauth) && (
+        <div
+          className={cn(
+            "flex flex-col sm:flex-row sm:items-center gap-3 rounded-xl border px-4 py-3 mb-4 text-sm",
+            needsReauth ? "bg-amber-50 border-amber-200 dark:bg-amber-500/10 dark:border-amber-500/25" : "bg-brand-soft border-brand/20"
+          )}
+        >
+          {needsReauth ? (
+            <AlertTriangle size={16} className="text-amber-600 dark:text-amber-300 shrink-0" />
+          ) : (
+            <Info size={16} className="text-brand shrink-0" />
+          )}
+          <p className="flex-1">
+            {needsReauth
+              ? "Gmail access expired, so new mail isn't syncing. Reconnect to pick up where you left off."
+              : "These are sample emails. Connect Gmail to see your real inbox (read-only: Timon never sends or deletes mail)."}
+          </p>
+          <Button size="sm" onClick={connect} disabled={connecting} className="self-start sm:self-auto">
+            {connecting ? <Loader2 className="animate-spin" /> : <Mail />} {needsReauth ? "Reconnect" : "Connect Gmail"}
+          </Button>
+        </div>
+      )}
 
       <div className="flex flex-col sm:flex-row sm:items-center gap-3 mb-4">
         <Tabs
@@ -90,7 +145,15 @@ export default function InboxPage() {
         placeholder={<EmptyState icon={<MailOpen size={20} />} title="Select an email" description="Pick a message from the list to read it here." />}
         list={
           visible.length === 0 ? (
-            <EmptyState icon={<InboxIcon size={20} />} title="Nothing here" description="No emails match this view." />
+            <EmptyState
+              icon={<InboxIcon size={20} />}
+              title="Nothing here"
+              description={
+                emails.length === 0 && gmail
+                  ? "No inbox mail from the last 30 days (Promotions and Social are skipped)."
+                  : "No emails match this view."
+              }
+            />
           ) : (
             <ul className="divide-y">
               {visible.map((e) => (
@@ -162,6 +225,13 @@ export default function InboxPage() {
                 <Button size="sm" variant="outline" onClick={() => { setEmailUnread(selected.id, true); open(null); }}>
                   <Mail /> Mark as unread
                 </Button>
+                {selected.source === "gmail" && selected.threadId && gmail && (
+                  <Button size="sm" variant="ghost" asChild>
+                    <a href={gmailThreadUrl(gmail.email, selected.threadId)} target="_blank" rel="noopener noreferrer">
+                      <ExternalLink /> Open in Gmail
+                    </a>
+                  </Button>
+                )}
               </div>
             </article>
           )

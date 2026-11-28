@@ -1,4 +1,6 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import type { User as SupabaseUser } from "@supabase/supabase-js";
+import { db } from "@/lib/supabase";
 
 export interface User {
   id: string;
@@ -7,50 +9,40 @@ export interface User {
   role: string;
 }
 
-interface StoredAccount extends User {
-  password: string;
+interface RegisterResult {
+  /** True when the project requires email confirmation before the first sign-in. */
+  needsConfirmation: boolean;
 }
 
 interface AuthContextValue {
   user: User | null;
   isLoading: boolean;
   login: (email: string, password: string) => Promise<void>;
-  register: (name: string, email: string, password: string) => Promise<void>;
-  logout: () => void;
+  register: (name: string, email: string, password: string) => Promise<RegisterResult>;
+  logout: () => Promise<void>;
 }
-
-const ACCOUNTS_KEY = "timon.accounts";
-const SESSION_KEY = "timon.session";
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
-function readAccounts(): StoredAccount[] {
+// The old mock auth stored accounts (with plain-text passwords) in localStorage. Remove them.
+function clearLegacyStorage() {
   try {
-    const raw = localStorage.getItem(ACCOUNTS_KEY);
-    return raw ? (JSON.parse(raw) as StoredAccount[]) : [];
+    ["timon.accounts", "timon.session", "timon.workspace.v1"].forEach((k) => localStorage.removeItem(k));
   } catch {
-    return [];
+    // storage unavailable — nothing to clean
   }
 }
 
-function writeAccounts(accounts: StoredAccount[]) {
-  localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(accounts));
+function friendly(message: string) {
+  if (/failed to fetch|network|load failed/i.test(message)) return "Can't reach the server. Check your connection and try again.";
+  if (message === "Invalid login credentials") return "Invalid email or password.";
+  return message;
 }
 
-// Seed a demo account so the login screen is usable immediately.
-function ensureSeedAccount() {
-  const accounts = readAccounts();
-  if (accounts.length === 0) {
-    writeAccounts([
-      {
-        id: "seed-1",
-        name: "Alex Rivet",
-        email: "alex@timon.app",
-        password: "password",
-        role: "Pro Member",
-      },
-    ]);
-  }
+function toUser(u: SupabaseUser): User {
+  const email = u.email ?? "";
+  const name = (u.user_metadata?.name as string | undefined)?.trim() || email.split("@")[0] || "You";
+  return { id: u.id, name, email, role: "Member" };
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -58,59 +50,46 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
-    ensureSeedAccount();
-    try {
-      const raw = localStorage.getItem(SESSION_KEY);
-      if (raw) setUser(JSON.parse(raw) as User);
-    } catch {
-      // ignore corrupt session
-    }
-    setIsLoading(false);
+    clearLegacyStorage();
+    const auth = db().auth;
+
+    auth.getSession().then(({ data }) => {
+      setUser(data.session ? toUser(data.session.user) : null);
+      setIsLoading(false);
+    });
+
+    // Keeps state in sync across sign-in, sign-out, token refresh and other tabs.
+    const { data } = auth.onAuthStateChange((_event, session) => {
+      setUser((prev) => {
+        const next = session ? toUser(session.user) : null;
+        // Avoid re-rendering the whole app on token refresh when nothing visible changed.
+        return prev && next && prev.id === next.id && prev.name === next.name && prev.email === next.email ? prev : next;
+      });
+      setIsLoading(false);
+    });
+    return () => data.subscription.unsubscribe();
   }, []);
 
   async function login(email: string, password: string) {
-    await new Promise((r) => setTimeout(r, 400)); // simulate network
-    const accounts = readAccounts();
-    const match = accounts.find(
-      (a) => a.email.toLowerCase() === email.trim().toLowerCase() && a.password === password
-    );
-    if (!match) {
-      throw new Error("Invalid email or password.");
-    }
-    const { password: _pw, ...publicUser } = match;
-    setUser(publicUser);
-    localStorage.setItem(SESSION_KEY, JSON.stringify(publicUser));
+    const { error } = await db().auth.signInWithPassword({ email: email.trim(), password });
+    if (error) throw new Error(friendly(error.message));
   }
 
-  async function register(name: string, email: string, password: string) {
-    await new Promise((r) => setTimeout(r, 400));
-    const accounts = readAccounts();
-    if (accounts.some((a) => a.email.toLowerCase() === email.trim().toLowerCase())) {
-      throw new Error("An account with that email already exists.");
-    }
-    const newAccount: StoredAccount = {
-      id: crypto.randomUUID(),
-      name: name.trim(),
+  async function register(name: string, email: string, password: string): Promise<RegisterResult> {
+    const { data, error } = await db().auth.signUp({
       email: email.trim(),
       password,
-      role: "New Member",
-    };
-    writeAccounts([...accounts, newAccount]);
-    const { password: _pw, ...publicUser } = newAccount;
-    setUser(publicUser);
-    localStorage.setItem(SESSION_KEY, JSON.stringify(publicUser));
+      options: { data: { name: name.trim() }, emailRedirectTo: window.location.origin },
+    });
+    if (error) throw new Error(friendly(error.message));
+    return { needsConfirmation: !data.session };
   }
 
-  function logout() {
-    setUser(null);
-    localStorage.removeItem(SESSION_KEY);
+  async function logout() {
+    await db().auth.signOut();
   }
 
-  return (
-    <AuthContext.Provider value={{ user, isLoading, login, register, logout }}>
-      {children}
-    </AuthContext.Provider>
-  );
+  return <AuthContext.Provider value={{ user, isLoading, login, register, logout }}>{children}</AuthContext.Provider>;
 }
 
 export function useAuth() {

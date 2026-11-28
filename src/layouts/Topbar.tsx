@@ -99,8 +99,8 @@ export default function Topbar({ onMenuClick }: { onMenuClick?: () => void }) {
     inputRef.current?.blur();
   }
 
-  function handleLogout() {
-    logout();
+  async function handleLogout() {
+    await logout();
     navigate("/login", { replace: true });
   }
 

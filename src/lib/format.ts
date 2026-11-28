@@ -23,3 +23,14 @@ export function longDate(date = new Date()) {
 export function plural(n: number, word: string, pluralWord = `${word}s`) {
   return `${n} ${n === 1 ? word : pluralWord}`;
 }
+
+/** "just now", "3 min ago", "2 h ago", "Nov 3" */
+export function timeAgo(iso: string, now = new Date()) {
+  const diff = Math.max(0, now.getTime() - new Date(iso).getTime());
+  const min = Math.floor(diff / 60_000);
+  if (min < 1) return "just now";
+  if (min < 60) return `${min} min ago`;
+  const h = Math.floor(min / 60);
+  if (h < 24) return `${h} h ago`;
+  return new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
