@@ -1,9 +1,41 @@
-import { LogOut } from "lucide-react";
+import type { ReactNode } from "react";
+import { LogOut, Sun, Moon, Monitor, Mail, MessageSquare, CalendarDays, Hash } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "@/features/auth/AuthContext";
+import { useTheme, type Theme } from "@/features/theme/ThemeContext";
+import { Avatar } from "@/components/Avatar";
+import { PageHeader } from "@/components/PageHeader";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+
+function Section({ title, description, children }: { title: string; description?: string; children: ReactNode }) {
+  return (
+    <section className="grid md:grid-cols-[14rem_minmax(0,1fr)] gap-3 md:gap-8 py-7 border-b last:border-b-0">
+      <div>
+        <h2 className="text-sm font-semibold">{title}</h2>
+        {description && <p className="text-xs text-muted-foreground mt-1 leading-relaxed">{description}</p>}
+      </div>
+      <div className="min-w-0">{children}</div>
+    </section>
+  );
+}
+
+const themes: { value: Theme; label: string; icon: typeof Sun }[] = [
+  { value: "light", label: "Light", icon: Sun },
+  { value: "dark", label: "Dark", icon: Moon },
+  { value: "system", label: "System", icon: Monitor },
+];
+
+const sources = [
+  { name: "Gmail", detail: "Email, threads and labels", icon: Mail, tone: "bg-red-100 text-red-600 dark:bg-red-500/15 dark:text-red-300" },
+  { name: "Slack", detail: "DMs and mentions", icon: Hash, tone: "bg-violet-100 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300" },
+  { name: "Google Calendar", detail: "Meetings and focus blocks", icon: CalendarDays, tone: "bg-sky-100 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300" },
+  { name: "SMS", detail: "Text messages", icon: MessageSquare, tone: "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300" },
+];
 
 export default function SettingsPage() {
   const { user, logout } = useAuth();
+  const { theme, setTheme } = useTheme();
   const navigate = useNavigate();
 
   function handleLogout() {
@@ -12,33 +44,69 @@ export default function SettingsPage() {
   }
 
   return (
-    <div className="max-w-lg">
-      <h1 className="text-2xl font-semibold text-gray-900 mb-6">Settings</h1>
+    <div className="max-w-4xl mx-auto">
+      <PageHeader title="Settings" description="Manage your account, appearance and connected sources." />
 
-      <div className="rounded-xl border border-gray-200 bg-white p-6 mb-4">
-        <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-4">Account</p>
-        <div className="space-y-3 text-sm">
-          <div className="flex items-center justify-between">
-            <span className="text-gray-500">Name</span>
-            <span className="text-gray-900 font-medium">{user?.name}</span>
+      <div className="rounded-xl border bg-card shadow-xs px-5 sm:px-7">
+        <Section title="Profile" description="How you appear in Timon.">
+          <div className="flex items-center gap-4">
+            <Avatar name={user?.name ?? "?"} solid className="size-14 text-base" />
+            <div className="min-w-0">
+              <p className="font-medium truncate">{user?.name}</p>
+              <p className="text-sm text-muted-foreground truncate">{user?.email}</p>
+              <span className="inline-block mt-1.5 text-[11px] font-medium px-2 py-0.5 rounded-full bg-brand-soft text-brand">
+                {user?.role}
+              </span>
+            </div>
           </div>
-          <div className="flex items-center justify-between">
-            <span className="text-gray-500">Email</span>
-            <span className="text-gray-900 font-medium">{user?.email}</span>
+        </Section>
+
+        <Section title="Appearance" description="Pick a theme, or follow your device setting.">
+          <div className="grid grid-cols-3 gap-2 sm:gap-3 max-w-md">
+            {themes.map((t) => (
+              <button
+                key={t.value}
+                onClick={() => setTheme(t.value)}
+                aria-pressed={theme === t.value}
+                className={cn(
+                  "flex flex-col items-center gap-2 rounded-xl border p-3 sm:p-4 text-sm transition-all",
+                  theme === t.value
+                    ? "border-brand ring-[3px] ring-brand/15 text-foreground"
+                    : "text-muted-foreground hover:border-ring/40 hover:text-foreground"
+                )}
+              >
+                <t.icon size={18} />
+                {t.label}
+              </button>
+            ))}
           </div>
-          <div className="flex items-center justify-between">
-            <span className="text-gray-500">Role</span>
-            <span className="text-gray-900 font-medium">{user?.role}</span>
-          </div>
-        </div>
+        </Section>
+
+        <Section title="Connected sources" description="Timon reads these to figure out what you should work on next.">
+          <ul className="divide-y rounded-xl border">
+            {sources.map((s) => (
+              <li key={s.name} className="flex items-center gap-3 px-4 py-3">
+                <span className={cn("size-9 rounded-lg flex items-center justify-center shrink-0", s.tone)}>
+                  <s.icon size={17} />
+                </span>
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm font-medium">{s.name}</p>
+                  <p className="text-xs text-muted-foreground truncate">{s.detail}</p>
+                </div>
+                <Button variant="outline" size="sm" disabled title="Integrations are coming soon">
+                  Coming soon
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </Section>
+
+        <Section title="Session" description="Sign out of Timon on this device.">
+          <Button variant="outline" onClick={handleLogout} className="text-destructive hover:text-destructive hover:bg-destructive/10 border-destructive/30">
+            <LogOut /> Log out
+          </Button>
+        </Section>
       </div>
-
-      <button
-        onClick={handleLogout}
-        className="flex items-center gap-2 rounded-lg border border-red-200 text-red-600 text-sm font-medium px-4 py-2.5 hover:bg-red-50 transition-colors"
-      >
-        <LogOut size={15} /> Log out
-      </button>
     </div>
   );
 }

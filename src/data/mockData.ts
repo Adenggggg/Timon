@@ -1,12 +1,15 @@
 export type Priority = "high" | "medium" | "low";
 export type ProjectColor = "coral" | "blue" | "amber" | "teal";
 export type DueLabel = "Today" | "Tomorrow" | "This week" | "Friday" | "Next week" | "Yesterday";
+export type Channel = "Slack" | "SMS" | "WhatsApp";
 
 export interface Email {
   id: number;
   from: string;
+  address: string;
   subject: string;
   preview: string;
+  body: string;
   time: string;
   unread: boolean;
   priority: Priority;
@@ -16,6 +19,7 @@ export interface Email {
 export interface Message {
   id: number;
   from: string;
+  channel: Channel;
   text: string;
   time: string;
   unread: boolean;
@@ -39,17 +43,42 @@ export interface Project {
 }
 
 export const emails: Email[] = [
-  { id: 1, from: "Sarah Chen", subject: "Re: Q3 budget approval needed", preview: "Can you sign off on this by Friday? We're blocked otherwise...", time: "9:14 AM", unread: true, priority: "high", project: "Finance" },
-  { id: 2, from: "GitHub", subject: "[repo] PR #482 needs your review", preview: "3 files changed, +120 -34. Requested review from you 2 days ago.", time: "8:02 AM", unread: true, priority: "medium", project: "Engineering" },
-  { id: 3, from: "Marcus Webb", subject: "Lunch next week?", preview: "Been a while! Free Tuesday or Wednesday?", time: "Yesterday", unread: false, priority: "low", project: null },
-  { id: 4, from: "Linear", subject: "5 issues assigned to you are overdue", preview: "ENG-341, ENG-355, ENG-360 and 2 more...", time: "Yesterday", unread: true, priority: "high", project: "Engineering" },
-  { id: 5, from: "Client - Nova Inc", subject: "Contract revisions attached", preview: "Legal made a few changes to section 4.2, please review...", time: "Mon", unread: false, priority: "high", project: "Nova Contract" },
+  {
+    id: 1, from: "Sarah Chen", address: "sarah.chen@company.com", subject: "Re: Q3 budget approval needed",
+    preview: "Can you sign off on this by Friday? We're blocked otherwise...",
+    body: "Hi,\n\nCan you sign off on this by Friday? We're blocked otherwise — procurement won't release the Q3 vendor payments until the budget is approved.\n\nThe summary sheet is attached. The only line that changed since last review is the contractor allocation (+8%).\n\nThanks,\nSarah",
+    time: "9:14 AM", unread: true, priority: "high", project: "Finance",
+  },
+  {
+    id: 2, from: "GitHub", address: "notifications@github.com", subject: "[repo] PR #482 needs your review",
+    preview: "3 files changed, +120 -34. Requested review from you 2 days ago.",
+    body: "PR #482 — Refactor session handling\n\n3 files changed, +120 −34.\nReview was requested from you 2 days ago.\n\nThe author notes this is blocking the next release candidate.",
+    time: "8:02 AM", unread: true, priority: "medium", project: "Engineering",
+  },
+  {
+    id: 3, from: "Marcus Webb", address: "marcus.webb@mail.com", subject: "Lunch next week?",
+    preview: "Been a while! Free Tuesday or Wednesday?",
+    body: "Hey!\n\nBeen a while! Free Tuesday or Wednesday? There's a new ramen spot near the office I've been meaning to try.\n\n— Marcus",
+    time: "Yesterday", unread: false, priority: "low", project: null,
+  },
+  {
+    id: 4, from: "Linear", address: "notifications@linear.app", subject: "5 issues assigned to you are overdue",
+    preview: "ENG-341, ENG-355, ENG-360 and 2 more...",
+    body: "You have 5 overdue issues:\n\n• ENG-341 Fix flaky auth test\n• ENG-355 Rate limit webhook retries\n• ENG-360 Migrate settings page\n• ENG-362 Empty state for search\n• ENG-371 Update onboarding copy",
+    time: "Yesterday", unread: true, priority: "high", project: "Engineering",
+  },
+  {
+    id: 5, from: "Nova Inc", address: "legal@nova-inc.com", subject: "Contract revisions attached",
+    preview: "Legal made a few changes to section 4.2, please review...",
+    body: "Hello,\n\nLegal made a few changes to section 4.2 (limitation of liability), please review and let us know if they're acceptable. We'd like to schedule the signing call for later this week.\n\nBest regards,\nNova Inc. Legal",
+    time: "Mon", unread: false, priority: "high", project: "Nova Contract",
+  },
 ];
 
 export const messages: Message[] = [
-  { id: 1, from: "Priya (Slack)", text: "hey did you get a chance to look at the deck?", time: "10:32 AM", unread: true, project: "Nova Contract" },
-  { id: 2, from: "Design team", text: "New mockups posted in #design-review", time: "9:50 AM", unread: true, project: "Engineering" },
-  { id: 3, from: "Mom", text: "Call me when you get a sec", time: "8:15 AM", unread: false, project: null },
+  { id: 1, from: "Priya", channel: "Slack", text: "hey did you get a chance to look at the deck?", time: "10:32 AM", unread: true, project: "Nova Contract" },
+  { id: 2, from: "Design team", channel: "Slack", text: "New mockups posted in #design-review", time: "9:50 AM", unread: true, project: "Engineering" },
+  { id: 3, from: "Mom", channel: "SMS", text: "Call me when you get a sec", time: "8:15 AM", unread: false, project: null },
 ];
 
 export const projects: Project[] = [
@@ -85,15 +114,44 @@ export const projects: Project[] = [
   },
 ];
 
-export const colorMap: Record<ProjectColor, { bg: string; text: string; border: string; dot: string }> = {
-  coral: { bg: "bg-orange-50", text: "text-orange-700", border: "border-orange-200", dot: "bg-orange-500" },
-  blue: { bg: "bg-blue-50", text: "text-blue-700", border: "border-blue-200", dot: "bg-blue-500" },
-  amber: { bg: "bg-amber-50", text: "text-amber-700", border: "border-amber-200", dot: "bg-amber-500" },
-  teal: { bg: "bg-teal-50", text: "text-teal-700", border: "border-teal-200", dot: "bg-teal-500" },
+export const colorMap: Record<
+  ProjectColor,
+  { bg: string; text: string; border: string; dot: string; bar: string }
+> = {
+  coral: {
+    bg: "bg-orange-50 dark:bg-orange-500/10",
+    text: "text-orange-700 dark:text-orange-300",
+    border: "border-orange-200 dark:border-orange-500/25",
+    dot: "bg-orange-500",
+    bar: "bg-orange-500",
+  },
+  blue: {
+    bg: "bg-blue-50 dark:bg-blue-500/10",
+    text: "text-blue-700 dark:text-blue-300",
+    border: "border-blue-200 dark:border-blue-500/25",
+    dot: "bg-blue-500",
+    bar: "bg-blue-500",
+  },
+  amber: {
+    bg: "bg-amber-50 dark:bg-amber-500/10",
+    text: "text-amber-700 dark:text-amber-300",
+    border: "border-amber-200 dark:border-amber-500/25",
+    dot: "bg-amber-500",
+    bar: "bg-amber-500",
+  },
+  teal: {
+    bg: "bg-teal-50 dark:bg-teal-500/10",
+    text: "text-teal-700 dark:text-teal-300",
+    border: "border-teal-200 dark:border-teal-500/25",
+    dot: "bg-teal-500",
+    bar: "bg-teal-500",
+  },
 };
 
 export const priorityStyle: Record<Priority, string> = {
-  high: "text-red-600 bg-red-50",
-  medium: "text-amber-600 bg-amber-50",
-  low: "text-gray-500 bg-gray-100",
+  high: "text-red-700 bg-red-50 ring-red-600/15 dark:text-red-300 dark:bg-red-500/10 dark:ring-red-400/20",
+  medium: "text-amber-700 bg-amber-50 ring-amber-600/20 dark:text-amber-300 dark:bg-amber-500/10 dark:ring-amber-400/20",
+  low: "text-muted-foreground bg-muted ring-border",
 };
+
+export const priorityLabel: Record<Priority, string> = { high: "High", medium: "Medium", low: "Low" };

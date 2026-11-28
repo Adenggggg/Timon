@@ -1,51 +1,83 @@
 import { useState, useEffect } from "react";
 import { Outlet, NavLink, useLocation } from "react-router-dom";
-import { Target, Inbox, MessageSquare, FolderKanban, Settings as SettingsIcon, X } from "lucide-react";
+import { Compass, Inbox, MessageSquare, FolderKanban, Settings as SettingsIcon, X } from "lucide-react";
 import NavItem from "./NavItem";
 import Topbar from "./Topbar";
-import { emails, messages, projects } from "@/data/mockData";
+import { Logo } from "@/components/Logo";
+import { useWorkspace } from "@/data/WorkspaceContext";
+import { cn } from "@/lib/utils";
 
 export default function AppShell() {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const location = useLocation();
+  const { emails, messages, projects } = useWorkspace();
 
   useEffect(() => {
     setMobileNavOpen(false);
   }, [location.pathname]);
 
+  useEffect(() => {
+    if (!mobileNavOpen) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setMobileNavOpen(false);
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [mobileNavOpen]);
+
   const unreadEmail = emails.filter((e) => e.unread).length;
   const unreadMsg = messages.filter((m) => m.unread).length;
-  const openTasks = projects.flatMap((p) => p.tasks).filter((t) => !t.done).length;
+  const allTasks = projects.flatMap((p) => p.tasks);
+  const openTasks = allTasks.filter((t) => !t.done).length;
+  const todayTasks = allTasks.filter((t) => t.due === "Today");
+  const todayDone = todayTasks.filter((t) => t.done).length;
+  const todayPct = todayTasks.length ? Math.round((todayDone / todayTasks.length) * 100) : 0;
 
   const sidebarContent = (
     <>
-      <div className="flex items-center justify-between px-2 mb-6">
-        <div className="flex items-center gap-2">
-          <img src="/Timon.png" alt="Timon" className="w-7 h-7 rounded-lg object-cover" />
-          <span className="font-semibold">Timon</span>
-        </div>
+      <div className="flex items-center justify-between px-1 mb-7">
+        <Logo />
         <button
           onClick={() => setMobileNavOpen(false)}
-          className="lg:hidden w-8 h-8 flex items-center justify-center rounded-lg hover:bg-gray-100 text-gray-500"
+          className="lg:hidden size-8 flex items-center justify-center rounded-lg hover:bg-accent text-muted-foreground"
           aria-label="Close menu"
         >
           <X size={17} />
         </button>
       </div>
 
-      <NavItem icon={Target} label="Focus" to="/" iconColorClass="text-violet-500" />
-      <NavItem icon={Inbox} label="Inbox" to="/inbox" count={unreadEmail} iconColorClass="text-blue-500" />
-      <NavItem icon={MessageSquare} label="Messages" to="/messages" count={unreadMsg} iconColorClass="text-emerald-500" />
-      <NavItem icon={FolderKanban} label="Projects" to="/projects" count={openTasks} iconColorClass="text-amber-500" />
+      <p className="px-3 mb-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/80">
+        Workspace
+      </p>
+      <nav className="flex flex-col gap-0.5">
+        <NavItem icon={Compass} label="Focus" to="/" />
+        <NavItem icon={Inbox} label="Inbox" to="/inbox" count={unreadEmail} />
+        <NavItem icon={MessageSquare} label="Messages" to="/messages" count={unreadMsg} />
+        <NavItem icon={FolderKanban} label="Projects" to="/projects" count={openTasks} />
+      </nav>
 
       <div className="flex-1" />
+
+      <div className="rounded-xl border bg-background/60 p-3.5 mb-3">
+        <div className="flex items-center justify-between text-xs mb-2">
+          <span className="font-medium">Today</span>
+          <span className="text-muted-foreground tabular">
+            {todayDone}/{todayTasks.length} done
+          </span>
+        </div>
+        <div className="h-1.5 rounded-full bg-muted overflow-hidden">
+          <div
+            className="h-full rounded-full bg-brand transition-[width] duration-500"
+            style={{ width: `${todayPct}%` }}
+          />
+        </div>
+      </div>
 
       <NavLink
         to="/settings"
         className={({ isActive }) =>
-          `w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
-            isActive ? "bg-gray-900 text-white" : "text-gray-500 hover:bg-gray-100"
-          }`
+          cn(
+            "w-full flex items-center gap-3 px-3 h-9 rounded-lg text-sm font-medium transition-colors",
+            isActive ? "bg-accent text-foreground" : "text-muted-foreground hover:bg-accent/60 hover:text-foreground"
+          )
         }
       >
         <SettingsIcon size={17} />
@@ -55,33 +87,39 @@ export default function AppShell() {
   );
 
   return (
-    <div className="h-screen w-full bg-gray-50 flex flex-col text-gray-900 overflow-hidden">
-      <div className="flex flex-1 min-h-0 relative">
-        {/* Desktop sidebar */}
-        <aside className="hidden lg:flex w-56 shrink-0 border-r border-gray-200 bg-white p-4 flex-col gap-1 sticky top-0 h-full overflow-y-auto">
-          {sidebarContent}
-        </aside>
+    <div className="h-dvh w-full bg-background flex overflow-hidden">
+      {/* Desktop sidebar */}
+      <aside className="hidden lg:flex w-60 shrink-0 border-r bg-sidebar px-4 py-5 flex-col overflow-y-auto scrollbar-thin">
+        {sidebarContent}
+      </aside>
 
-        {mobileNavOpen && (
-          <div
-            className="lg:hidden fixed inset-0 bg-black/30 z-20"
-            onClick={() => setMobileNavOpen(false)}
-          />
+      {/* Mobile drawer */}
+      <div
+        className={cn(
+          "lg:hidden fixed inset-0 bg-black/40 backdrop-blur-[2px] z-30 transition-opacity",
+          mobileNavOpen ? "opacity-100" : "opacity-0 pointer-events-none"
         )}
-        <aside
-          className={`lg:hidden fixed inset-y-0 left-0 w-64 bg-white border-r border-gray-200 p-4 flex flex-col gap-1 z-30 transform transition-transform duration-200 overflow-y-auto ${
-            mobileNavOpen ? "translate-x-0" : "-translate-x-full"
-          }`}
-        >
-          {sidebarContent}
-        </aside>
+        onClick={() => setMobileNavOpen(false)}
+        aria-hidden="true"
+      />
+      <aside
+        className={cn(
+          "lg:hidden fixed inset-y-0 left-0 w-72 max-w-[85vw] bg-sidebar border-r px-4 py-5 flex flex-col z-40 shadow-xl",
+          "transform transition-transform duration-200 ease-out overflow-y-auto",
+          mobileNavOpen ? "translate-x-0" : "-translate-x-full"
+        )}
+        aria-hidden={!mobileNavOpen}
+      >
+        {sidebarContent}
+      </aside>
 
-        <div className="flex-1 flex flex-col min-w-0">
-          <Topbar onMenuClick={() => setMobileNavOpen(true)} />
-          <main className="flex-1 p-4 sm:p-6 lg:p-8 overflow-y-auto">
+      <div className="flex-1 flex flex-col min-w-0">
+        <Topbar onMenuClick={() => setMobileNavOpen(true)} />
+        <main className="flex-1 overflow-y-auto scrollbar-thin">
+          <div key={location.pathname} className="px-4 py-6 sm:px-6 lg:px-10 lg:py-8 animate-in fade-in duration-300">
             <Outlet />
-          </main>
-        </div>
+          </div>
+        </main>
       </div>
     </div>
   );

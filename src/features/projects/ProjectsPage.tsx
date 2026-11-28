@@ -1,54 +1,138 @@
-import { useState } from "react";
-import { ChevronRight, CheckCircle2, Circle, Clock } from "lucide-react";
-import { projects, colorMap, priorityStyle } from "@/data/mockData";
+import { useState, type FormEvent } from "react";
+import { Plus, ChevronDown, Flame } from "lucide-react";
+import { useWorkspace } from "@/data/WorkspaceContext";
+import { colorMap, type Project } from "@/data/mockData";
+import { DUE_ORDER } from "@/features/focus/useFocusPlan";
+import { cn } from "@/lib/utils";
+import { plural } from "@/lib/format";
+import { PageHeader } from "@/components/PageHeader";
+import { PriorityBadge } from "@/components/PriorityBadge";
+import { TaskCheck } from "@/components/TaskCheck";
+import { DueChip } from "@/components/DueChip";
+import { Tabs } from "@/components/Tabs";
 
-export default function ProjectsPage() {
-  const [open, setOpen] = useState<number[]>(projects.map((p) => p.id));
-  const toggle = (id: number) =>
-    setOpen((o) => (o.includes(id) ? o.filter((x) => x !== id) : [...o, id]));
+function ProjectCard({ project }: { project: Project }) {
+  const { toggleTask, addTask } = useWorkspace();
+  const [showDone, setShowDone] = useState(false);
+  const [draft, setDraft] = useState("");
+  const c = colorMap[project.color];
+
+  const open = project.tasks.filter((t) => !t.done).sort((a, b) => DUE_ORDER[a.due] - DUE_ORDER[b.due]);
+  const done = project.tasks.filter((t) => t.done);
+  const pct = project.tasks.length ? Math.round((done.length / project.tasks.length) * 100) : 0;
+
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    const title = draft.trim();
+    if (!title) return;
+    addTask({ title, project: project.name });
+    setDraft("");
+  }
+
+  const rows = [...open, ...(showDone ? done : [])];
 
   return (
-    <div className="max-w-2xl">
-      <h1 className="text-2xl font-semibold text-gray-900 mb-6">Projects</h1>
-      <div className="space-y-4">
-        {projects.map((p) => {
-          const c = colorMap[p.color];
-          const isOpen = open.includes(p.id);
-          const doneCount = p.tasks.filter((t) => t.done).length;
-          return (
-            <div key={p.id} className="border border-gray-200 rounded-xl overflow-hidden">
-              <button
-                onClick={() => toggle(p.id)}
-                className="w-full flex items-center gap-3 p-4 bg-white hover:bg-gray-50"
-              >
-                <span className={`w-2.5 h-2.5 rounded-full ${c.dot}`} />
-                <span className="font-medium text-gray-900 flex-1 text-left">{p.name}</span>
-                <span className="text-xs text-gray-400">{doneCount}/{p.tasks.length} done</span>
-                <ChevronRight size={16} className={`text-gray-400 transition-transform ${isOpen ? "rotate-90" : ""}`} />
-              </button>
-              {isOpen && (
-                <div className="border-t border-gray-100">
-                  {p.tasks.map((t) => (
-                    <div key={t.id} className="flex items-center gap-3 px-4 py-2.5 border-b last:border-b-0 border-gray-50">
-                      {t.done ? (
-                        <CheckCircle2 size={16} className="text-green-500 shrink-0" />
-                      ) : (
-                        <Circle size={16} className="text-gray-300 shrink-0" />
-                      )}
-                      <p className={`flex-1 text-sm ${t.done ? "line-through text-gray-400" : "text-gray-700"}`}>{t.title}</p>
-                      <span className="text-xs text-gray-400 flex items-center gap-1">
-                        <Clock size={11} /> {t.due}
-                      </span>
-                      <span className={`text-xs px-1.5 py-0.5 rounded-full font-medium ${priorityStyle[t.priority]}`}>
-                        {t.priority}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          );
-        })}
+    <section className="rounded-xl border bg-card shadow-xs flex flex-col overflow-hidden">
+      <header className="p-5 pb-4">
+        <div className="flex items-center gap-3">
+          <span className={cn("size-9 rounded-lg flex items-center justify-center font-semibold text-sm border", c.bg, c.text, c.border)}>
+            {project.name[0]}
+          </span>
+          <div className="flex-1 min-w-0">
+            <h2 className="font-semibold truncate">{project.name}</h2>
+            <p className="text-xs text-muted-foreground">
+              {open.length ? `${plural(open.length, "open task")}` : "All done"}
+            </p>
+          </div>
+          {project.dueSoon && open.length > 0 && (
+            <span className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full bg-red-50 text-red-700 dark:bg-red-500/10 dark:text-red-300">
+              <Flame size={11} /> Due soon
+            </span>
+          )}
+        </div>
+        <div className="flex items-center gap-3 mt-4">
+          <div className="flex-1 h-1.5 rounded-full bg-muted overflow-hidden">
+            <div className={cn("h-full rounded-full transition-[width] duration-500", c.bar)} style={{ width: `${pct}%` }} />
+          </div>
+          <span className="text-xs text-muted-foreground tabular w-9 text-right">{pct}%</span>
+        </div>
+      </header>
+
+      <ul className="border-t divide-y flex-1">
+        {rows.map((t) => (
+          <li key={t.id} className="flex items-center gap-3 px-5 py-3 hover:bg-accent/40 transition-colors">
+            <TaskCheck done={t.done} onToggle={() => toggleTask(t.id)} label={t.title} />
+            <p className={cn("flex-1 min-w-0 text-sm truncate", t.done && "line-through text-muted-foreground")}>{t.title}</p>
+            <DueChip due={t.due} done={t.done} className="hidden sm:inline-flex" />
+            {!t.done && <PriorityBadge priority={t.priority} />}
+          </li>
+        ))}
+        {rows.length === 0 && <li className="px-5 py-6 text-sm text-muted-foreground text-center">No open tasks.</li>}
+      </ul>
+
+      <footer className="border-t">
+        {done.length > 0 && (
+          <button
+            onClick={() => setShowDone((s) => !s)}
+            className="w-full flex items-center gap-1.5 px-5 py-2.5 text-xs text-muted-foreground hover:text-foreground border-b"
+            aria-expanded={showDone}
+          >
+            <ChevronDown size={13} className={cn("transition-transform", !showDone && "-rotate-90")} />
+            {showDone ? "Hide" : "Show"} {done.length} completed
+          </button>
+        )}
+        <form onSubmit={submit} className="flex items-center gap-2 px-5 py-2.5">
+          <Plus size={15} className="text-muted-foreground shrink-0" />
+          <input
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            placeholder="Add a task…"
+            aria-label={`Add a task to ${project.name}`}
+            className="flex-1 min-w-0 bg-transparent text-sm outline-none py-1 placeholder:text-muted-foreground/70"
+          />
+          {draft.trim() && (
+            <button type="submit" className="text-xs font-medium text-brand hover:underline shrink-0">
+              Add
+            </button>
+          )}
+        </form>
+      </footer>
+    </section>
+  );
+}
+
+type Filter = "all" | "soon";
+
+export default function ProjectsPage() {
+  const { projects } = useWorkspace();
+  const [filter, setFilter] = useState<Filter>("all");
+
+  const all = projects.flatMap((p) => p.tasks);
+  const openCount = all.filter((t) => !t.done).length;
+  const soonCount = projects.filter((p) => p.dueSoon).length;
+  const visible = projects.filter((p) => filter === "all" || p.dueSoon);
+
+  return (
+    <div className="max-w-6xl mx-auto">
+      <PageHeader
+        title="Projects"
+        description={`${plural(projects.length, "project")} · ${plural(openCount, "open task")}`}
+        actions={
+          <Tabs
+            label="Filter projects"
+            value={filter}
+            onChange={setFilter}
+            options={[
+              { value: "all", label: "All" },
+              { value: "soon", label: "Due soon", count: soonCount },
+            ]}
+          />
+        }
+      />
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 lg:gap-5 items-start">
+        {visible.map((p) => (
+          <ProjectCard key={p.id} project={p} />
+        ))}
       </div>
     </div>
   );

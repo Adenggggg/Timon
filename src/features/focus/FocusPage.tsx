@@ -1,164 +1,307 @@
-import { Mail, MessageSquare, AlertCircle, Circle, CircleDot } from "lucide-react";
-import { useFocusPlan } from "./useFocusPlan";
-import { emails, messages, projects, priorityStyle } from "@/data/mockData";
+import { useState } from "react";
+import { Link } from "react-router-dom";
+import {
+  Mail,
+  MessageSquare,
+  Compass,
+  Check,
+  ChevronRight,
+  ChevronDown,
+  PartyPopper,
+  ArrowUpRight,
+} from "lucide-react";
+import { useFocusPlan, type FocusTask } from "./useFocusPlan";
+import { useWorkspace } from "@/data/WorkspaceContext";
+import { colorMap } from "@/data/mockData";
 import { useAuth } from "@/features/auth/AuthContext";
+import { greeting, longDate, plural } from "@/lib/format";
+import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
+import { PriorityBadge } from "@/components/PriorityBadge";
+import { ProjectTag } from "@/components/ProjectTag";
+import { TaskCheck } from "@/components/TaskCheck";
+import { DueChip } from "@/components/DueChip";
+import { ProgressRing } from "@/components/ProgressRing";
+import { Avatar } from "@/components/Avatar";
+import { PageHeader, SectionLabel } from "@/components/PageHeader";
 
-const priorityLabel: Record<string, string> = { high: "High", medium: "Med", low: "Low" };
+const panel = "rounded-xl border bg-card shadow-xs";
+
+function TaskRow({ task, index, onToggle }: { task: FocusTask; index?: number; onToggle: () => void }) {
+  return (
+    <div
+      className={cn(
+        "group flex items-center gap-3.5 px-4 py-3.5 transition-colors hover:bg-accent/40",
+        task.done && "opacity-60"
+      )}
+    >
+      <TaskCheck done={task.done} onToggle={onToggle} label={task.title} />
+      {index !== undefined && (
+        <span className="hidden sm:block text-xs font-medium text-muted-foreground/60 w-5 tabular">
+          {String(index).padStart(2, "0")}
+        </span>
+      )}
+      <div className="flex-1 min-w-0">
+        <p className={cn("text-sm font-medium truncate", task.done && "line-through text-muted-foreground")}>
+          {task.title}
+        </p>
+        <div className="flex items-center gap-2 mt-1 flex-wrap">
+          <ProjectTag name={task.project} color={task.color} />
+          <DueChip due={task.due} done={task.done} />
+        </div>
+      </div>
+      {!task.done && <PriorityBadge priority={task.priority} className="hidden sm:inline-flex" />}
+    </div>
+  );
+}
 
 export default function FocusPage() {
   const { user } = useAuth();
-  const plan = useFocusPlan();
-  const top3 = plan.slice(0, 3);
-  const rest = plan.slice(3);
+  const { emails, messages, projects, toggleTask } = useWorkspace();
+  const { open, done } = useFocusPlan();
+  const [showDone, setShowDone] = useState(false);
 
-  const allTasks = projects.flatMap((p) => p.tasks);
-  const doneCount = allTasks.filter((t) => t.done).length;
-  const totalCount = allTasks.length;
-  const percentDone = totalCount ? Math.round((doneCount / totalCount) * 100) : 0;
-  const tasksLeft = totalCount - doneCount;
+  const [next, ...queue] = open;
+  const soon = queue.slice(0, 3);
+  const later = queue.slice(3);
+
+  const total = open.length + done.length;
+  const percentDone = total ? Math.round((done.length / total) * 100) : 0;
   const firstName = user?.name?.split(" ")[0] ?? "there";
 
-  const openTasks = allTasks.filter((t) => !t.done);
-  const highCount = openTasks.filter((t) => t.priority === "high").length;
-  const medCount = openTasks.filter((t) => t.priority === "medium").length;
-  const lowCount = openTasks.filter((t) => t.priority === "low").length;
+  const dueToday = open.filter((t) => t.due === "Today" || t.due === "Yesterday");
+  const highToday = dueToday.filter((t) => t.priority === "high").length;
+
+  const unreadEmails = emails.filter((e) => e.unread);
+  const unreadMsgs = messages.filter((m) => m.unread);
+
+  // Context for the "up next" task: unread mail/messages tied to the same project.
+  const related = next
+    ? [
+        ...emails
+          .filter((e) => e.project === next.project)
+          .map((e) => ({ key: `e${e.id}`, who: e.from, text: e.subject, to: `/inbox?open=${e.id}`, icon: Mail })),
+        ...messages
+          .filter((m) => m.project === next.project)
+          .map((m) => ({ key: `m${m.id}`, who: m.from, text: m.text, to: `/messages?open=${m.id}`, icon: MessageSquare })),
+      ].slice(0, 2)
+    : [];
+
+  const waiting = [
+    ...unreadEmails
+      .filter((e) => e.priority !== "low")
+      .map((e) => ({ key: `e${e.id}`, who: e.from, text: e.subject, time: e.time, to: `/inbox?open=${e.id}`, kind: "Email" })),
+    ...unreadMsgs.map((m) => ({ key: `m${m.id}`, who: m.from, text: m.text, time: m.time, to: `/messages?open=${m.id}`, kind: m.channel })),
+  ].slice(0, 4);
+
+  const summary =
+    dueToday.length === 0
+      ? "Nothing urgent on deck — a good day to get ahead."
+      : `${plural(dueToday.length, "thing")} due today${highToday ? `, ${highToday} high priority` : ""}. Start at the top.`;
 
   return (
-    <div className="flex flex-col lg:flex-row gap-6 lg:gap-10 max-w-7xl">
-      <div className="flex-1 min-w-0">
-        <div className="mb-8">
-          <h1 className="text-2xl font-semibold text-gray-900">Good morning, {firstName}</h1>
-          <p className="text-gray-500 mt-1">Here's what deserves your attention today.</p>
-        </div>
+    <div className="max-w-7xl mx-auto">
+      <PageHeader eyebrow={longDate()} title={`${greeting()}, ${firstName}`} description={summary} />
 
-        <div className="mb-8">
-          <h2 className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-3 pb-2 border-b border-gray-200">
-            Do these first
-          </h2>
-          <div className="space-y-3">
-            {top3.map((t, i) => (
-              <div
-                key={t.id}
-                className="flex items-center gap-4 p-4 rounded-xl border border-gray-200 bg-white shadow-sm"
-              >
-                <span className="text-xs font-semibold text-gray-300 w-6 shrink-0">
-                  {String(i + 1).padStart(2, "0")}
-                </span>
-                <div className="flex-1 min-w-0">
-                  <p className="font-medium text-gray-900 truncate">{t.title}</p>
-                  <p className="text-xs text-gray-400 mt-0.5">
-                    {t.project} · <span className="text-red-500">Due {t.due}</span>
-                  </p>
+      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_20rem] gap-6 lg:gap-8">
+        {/* Main column */}
+        <div className="space-y-8 min-w-0">
+          {next ? (
+            <section
+              className="relative overflow-hidden rounded-2xl border bg-card shadow-sm"
+              aria-labelledby="up-next"
+            >
+              <div className="absolute inset-x-0 top-0 h-1 bg-linear-to-r from-brand via-brand/60 to-transparent" />
+              <div className="p-5 sm:p-6">
+                <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-brand mb-3">
+                  <Compass size={14} /> <span id="up-next">Up next</span>
                 </div>
-                <span className={`text-xs px-2.5 py-1 rounded-full font-medium shrink-0 ${priorityStyle[t.priority]}`}>
-                  {priorityLabel[t.priority]}
-                </span>
+                <h2 className="text-xl sm:text-2xl font-semibold tracking-tight leading-snug">{next.title}</h2>
+                <div className="flex items-center gap-2.5 mt-3 flex-wrap">
+                  <ProjectTag name={next.project} color={next.color} />
+                  <DueChip due={next.due} />
+                  <PriorityBadge priority={next.priority} />
+                </div>
+
+                {related.length > 0 && (
+                  <div className="mt-5 rounded-xl bg-muted/60 border border-border/60 divide-y divide-border/60">
+                    {related.map((r) => (
+                      <Link
+                        key={r.key}
+                        to={r.to}
+                        className="flex items-center gap-3 px-3.5 py-2.5 text-sm hover:bg-accent/60 first:rounded-t-xl last:rounded-b-xl transition-colors"
+                      >
+                        <r.icon size={14} className="text-muted-foreground shrink-0" />
+                        <span className="font-medium shrink-0">{r.who}</span>
+                        <span className="text-muted-foreground truncate flex-1">{r.text}</span>
+                        <ArrowUpRight size={14} className="text-muted-foreground shrink-0" />
+                      </Link>
+                    ))}
+                  </div>
+                )}
+
+                <div className="flex items-center gap-2 mt-5">
+                  <Button onClick={() => toggleTask(next.id)}>
+                    <Check /> Mark as done
+                  </Button>
+                  <Button variant="ghost" asChild>
+                    <Link to="/projects">
+                      Open project <ChevronRight />
+                    </Link>
+                  </Button>
+                </div>
               </div>
-            ))}
-          </div>
-        </div>
-
-        <div>
-          <h2 className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-3 pb-2 border-b border-gray-200">
-            Then this
-          </h2>
-          <div className="space-y-3">
-            {rest.map((t, i) => (
-              <div
-                key={t.id}
-                className="flex items-center gap-4 p-4 rounded-xl border border-gray-200 bg-white shadow-sm"
-              >
-                <span className="text-xs font-semibold text-gray-300 w-6 shrink-0">
-                  {String(i + 4).padStart(2, "0")}
-                </span>
-                <div className="flex-1 min-w-0">
-                  <p className="font-medium text-gray-900 truncate">{t.title}</p>
-                  <p className="text-xs text-gray-400 mt-0.5">{t.project} · {t.due}</p>
-                </div>
-                <span className={`text-xs px-2.5 py-1 rounded-full font-medium shrink-0 ${priorityStyle[t.priority]}`}>
-                  {priorityLabel[t.priority]}
-                </span>
+            </section>
+          ) : (
+            <section className={cn(panel, "p-10 text-center")}>
+              <div className="size-12 rounded-full bg-brand-soft text-brand flex items-center justify-center mx-auto mb-4">
+                <PartyPopper size={22} />
               </div>
-            ))}
-          </div>
-        </div>
-      </div>
+              <h2 className="text-lg font-semibold">You're all clear</h2>
+              <p className="text-sm text-muted-foreground mt-1">Every task is done. Enjoy the calm, or plan what's next.</p>
+            </section>
+          )}
 
-      <div className="w-full lg:w-80 shrink-0 space-y-4">
-        <div className="grid grid-cols-2 lg:grid-cols-1 gap-4">
-          <div className="rounded-xl bg-gray-900 text-white p-5 flex items-center gap-4">
-            <Mail size={20} className="shrink-0" />
-            <div className="min-w-0">
-              <p className="text-2xl font-semibold leading-none">{emails.filter((e) => e.unread).length}</p>
-              <p className="text-xs text-gray-300 mt-1 truncate">Unread email</p>
-            </div>
-          </div>
+          {soon.length > 0 && (
+            <section>
+              <SectionLabel right={<span className="text-xs text-muted-foreground">{soon.length} queued</span>}>
+                Then these
+              </SectionLabel>
+              <div className={cn(panel, "divide-y overflow-hidden")}>
+                {soon.map((t, i) => (
+                  <TaskRow key={t.id} task={t} index={i + 2} onToggle={() => toggleTask(t.id)} />
+                ))}
+              </div>
+            </section>
+          )}
 
-          <div className="rounded-xl bg-gray-100 text-gray-900 p-5 flex items-center gap-4">
-            <MessageSquare size={20} className="text-gray-500 shrink-0" />
-            <div className="min-w-0">
-              <p className="text-2xl font-semibold leading-none">{messages.filter((m) => m.unread).length}</p>
-              <p className="text-xs text-gray-500 mt-1 truncate">Unread messages</p>
-            </div>
-          </div>
-        </div>
+          {later.length > 0 && (
+            <section>
+              <SectionLabel>Later</SectionLabel>
+              <div className={cn(panel, "divide-y overflow-hidden")}>
+                {later.map((t, i) => (
+                  <TaskRow key={t.id} task={t} index={i + 2 + soon.length} onToggle={() => toggleTask(t.id)} />
+                ))}
+              </div>
+            </section>
+          )}
 
-        <div className="rounded-xl border border-gray-200 bg-white p-5">
-          <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-3">Daily progress</p>
-          <div className="h-2 w-full bg-gray-100 rounded-full overflow-hidden mb-2">
-            <div className="h-full bg-gray-900 rounded-full" style={{ width: `${percentDone}%` }} />
-          </div>
-          <p className="text-xs text-gray-400">
-            {percentDone}% complete · {tasksLeft} task{tasksLeft === 1 ? "" : "s"} left
-          </p>
-        </div>
-
-        <div className="rounded-xl border border-gray-200 bg-white p-5">
-          <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-4">Priority breakdown</p>
-          <div className="space-y-3">
-            <div className="flex items-center gap-3">
-              <AlertCircle size={15} className="text-red-500 shrink-0" />
-              <span className="text-sm text-gray-600 flex-1">High priority</span>
-              <span className="text-sm font-semibold text-gray-900">{highCount}</span>
-            </div>
-            <div className="flex items-center gap-3">
-              <CircleDot size={15} className="text-amber-500 shrink-0" />
-              <span className="text-sm text-gray-600 flex-1">Medium priority</span>
-              <span className="text-sm font-semibold text-gray-900">{medCount}</span>
-            </div>
-            <div className="flex items-center gap-3">
-              <Circle size={15} className="text-gray-400 shrink-0" />
-              <span className="text-sm text-gray-600 flex-1">Low priority</span>
-              <span className="text-sm font-semibold text-gray-900">{lowCount}</span>
-            </div>
-          </div>
-        </div>
-
-        <div className="rounded-xl border border-gray-200 bg-white p-5">
-          <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-4">By project</p>
-          <div className="space-y-3">
-            {projects.map((p) => {
-              const open = p.tasks.filter((t) => !t.done).length;
-              return (
-                <div key={p.id} className="flex items-center gap-3">
-                  <span
-                    className={`w-2 h-2 rounded-full shrink-0 ${
-                      p.color === "coral"
-                        ? "bg-orange-500"
-                        : p.color === "blue"
-                          ? "bg-blue-500"
-                          : p.color === "amber"
-                            ? "bg-amber-500"
-                            : "bg-teal-500"
-                    }`}
-                  />
-                  <span className="text-sm text-gray-600 flex-1 truncate">{p.name}</span>
-                  <span className="text-sm font-semibold text-gray-900">{open}</span>
+          {done.length > 0 && (
+            <section>
+              <button
+                onClick={() => setShowDone((s) => !s)}
+                className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground hover:text-foreground mb-3"
+                aria-expanded={showDone}
+              >
+                <ChevronDown size={14} className={cn("transition-transform", !showDone && "-rotate-90")} />
+                Completed · {done.length}
+              </button>
+              {showDone && (
+                <div className={cn(panel, "divide-y overflow-hidden animate-in fade-in duration-200")}>
+                  {done.map((t) => (
+                    <TaskRow key={t.id} task={t} onToggle={() => toggleTask(t.id)} />
+                  ))}
                 </div>
-              );
-            })}
-          </div>
+              )}
+            </section>
+          )}
         </div>
+
+        {/* Right rail */}
+        <aside className="space-y-4 min-w-0">
+          <div className={cn(panel, "p-5 flex items-center gap-5")}>
+            <ProgressRing value={percentDone} />
+            <div className="min-w-0">
+              <p className="text-sm font-semibold">Overall progress</p>
+              <p className="text-xs text-muted-foreground mt-1">
+                {done.length} of {plural(total, "task")} done
+              </p>
+              <p className="text-xs text-muted-foreground">{plural(dueToday.length, "task")} left today</p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <Link to="/inbox" className={cn(panel, "p-4 group hover:border-ring/40 transition-colors")}>
+              <div className="flex items-center justify-between">
+                <span className="size-8 rounded-lg bg-sky-100 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300 flex items-center justify-center">
+                  <Mail size={16} />
+                </span>
+                <ArrowUpRight size={14} className="text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity" />
+              </div>
+              <p className="text-2xl font-semibold mt-3 tabular">{unreadEmails.length}</p>
+              <p className="text-xs text-muted-foreground">Unread email</p>
+            </Link>
+            <Link to="/messages" className={cn(panel, "p-4 group hover:border-ring/40 transition-colors")}>
+              <div className="flex items-center justify-between">
+                <span className="size-8 rounded-lg bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300 flex items-center justify-center">
+                  <MessageSquare size={16} />
+                </span>
+                <ArrowUpRight size={14} className="text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity" />
+              </div>
+              <p className="text-2xl font-semibold mt-3 tabular">{unreadMsgs.length}</p>
+              <p className="text-xs text-muted-foreground">Unread messages</p>
+            </Link>
+          </div>
+
+          <div className={cn(panel, "p-5")}>
+            <SectionLabel>Waiting on you</SectionLabel>
+            {waiting.length === 0 ? (
+              <p className="text-sm text-muted-foreground">No one's waiting. Nice.</p>
+            ) : (
+              <ul className="-mx-2 space-y-0.5">
+                {waiting.map((w) => (
+                  <li key={w.key}>
+                    <Link to={w.to} className="flex items-start gap-3 rounded-lg px-2 py-2 hover:bg-accent/60 transition-colors">
+                      <Avatar name={w.who} className="size-8" />
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="text-sm font-medium truncate">{w.who}</p>
+                          <span className="text-[11px] text-muted-foreground shrink-0">{w.time}</span>
+                        </div>
+                        <p className="text-xs text-muted-foreground truncate">{w.text}</p>
+                      </div>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
+          <div className={cn(panel, "p-5")}>
+            <SectionLabel
+              right={
+                <Link to="/projects" className="text-xs font-medium text-brand hover:underline">
+                  View all
+                </Link>
+              }
+            >
+              By project
+            </SectionLabel>
+            <ul className="space-y-3.5">
+              {projects.map((p) => {
+                const doneN = p.tasks.filter((t) => t.done).length;
+                const pct = p.tasks.length ? (doneN / p.tasks.length) * 100 : 0;
+                return (
+                  <li key={p.id}>
+                    <div className="flex items-center gap-2 text-sm mb-1.5">
+                      <span className={cn("size-2 rounded-full shrink-0", colorMap[p.color].dot)} />
+                      <span className="flex-1 truncate">{p.name}</span>
+                      <span className="text-xs text-muted-foreground tabular">
+                        {doneN}/{p.tasks.length}
+                      </span>
+                    </div>
+                    <div className="h-1.5 rounded-full bg-muted overflow-hidden">
+                      <div
+                        className={cn("h-full rounded-full transition-[width] duration-500", colorMap[p.color].bar)}
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        </aside>
       </div>
     </div>
   );
