@@ -9,16 +9,10 @@ export interface User {
   role: string;
 }
 
-interface RegisterResult {
-  /** True when the project requires email confirmation before the first sign-in. */
-  needsConfirmation: boolean;
-}
-
 interface AuthContextValue {
   user: User | null;
   isLoading: boolean;
   login: (email: string, password: string) => Promise<void>;
-  register: (name: string, email: string, password: string) => Promise<RegisterResult>;
   logout: () => Promise<void>;
 }
 
@@ -75,21 +69,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (error) throw new Error(friendly(error.message));
   }
 
-  async function register(name: string, email: string, password: string): Promise<RegisterResult> {
-    const { data, error } = await db().auth.signUp({
-      email: email.trim(),
-      password,
-      options: { data: { name: name.trim() }, emailRedirectTo: window.location.origin },
-    });
-    if (error) throw new Error(friendly(error.message));
-    return { needsConfirmation: !data.session };
-  }
-
   async function logout() {
     await db().auth.signOut();
   }
 
-  return <AuthContext.Provider value={{ user, isLoading, login, register, logout }}>{children}</AuthContext.Provider>;
+  return <AuthContext.Provider value={{ user, isLoading, login, logout }}>{children}</AuthContext.Provider>;
 }
 
 export function useAuth() {

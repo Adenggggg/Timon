@@ -39,6 +39,18 @@ safe in the browser because row-level security limits every query to the signed-
 New accounts are seeded with sample projects, tasks, email and messages (there is no real Gmail/Slack sync yet).
 **Settings → Reset demo data** restores that sample set.
 
+## Private by design
+
+Timon is a single-owner app. Anyone can open the site, but only the owner can log in:
+
+- **No sign-up in the app.** `/register` redirects to the login page.
+- **Database lock** (`20261130000000_private_signups.sql`): any new auth user is rejected unless their email is in
+  `public.signup_allowlist`. This also blocks direct calls to the Supabase Auth API. To let someone in, run in the SQL editor:
+  `insert into public.signup_allowlist (email) values ('friend@example.com');`
+- **Supabase setting:** Authentication → Sign In / Providers → turn off *Allow new users to sign up*.
+- **Row-level security** means every account only ever sees its own rows, and the Gmail connection is limited to the
+  Google test users you list.
+
 ## Gmail integration
 
 Timon reads your inbox with **read-only** Gmail access (`gmail.readonly`). It never sends, deletes or changes mail.

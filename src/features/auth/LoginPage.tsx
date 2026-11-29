@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
-import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
-import { Loader2 } from "lucide-react";
+import { Navigate, useLocation, useNavigate } from "react-router-dom";
+import { Loader2, Lock } from "lucide-react";
 import AuthLayout from "./AuthLayout";
 import { useAuth } from "./AuthContext";
 import { Button } from "@/components/ui/button";
@@ -73,12 +73,10 @@ export default function LoginPage() {
         </Button>
       </form>
 
-      <p className="text-sm text-muted-foreground mt-8 text-center">
-        Don't have an account?{" "}
-        <Link to="/register" className="text-foreground font-medium hover:underline">
-          Sign up
-        </Link>
-      </p>
+      <div className="flex items-start gap-2.5 mt-8 rounded-lg border bg-muted/40 px-3.5 py-3 text-xs text-muted-foreground">
+        <Lock size={14} className="shrink-0 mt-px" />
+        <p>Timon is a private workspace. Sign-ups are closed; only the owner can log in.</p>
+      </div>
     </AuthLayout>
   );
 }

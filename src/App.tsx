@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { BrowserRouter, Routes, Route } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { AuthProvider, useAuth } from "@/features/auth/AuthContext";
 import { ThemeProvider } from "@/features/theme/ThemeContext";
 import { WorkspaceProvider } from "@/data/WorkspaceContext";
@@ -9,7 +9,6 @@ import { isSupabaseConfigured } from "@/lib/supabase";
 import SetupRequired from "@/features/setup/SetupRequired";
 import RequireAuth from "@/features/auth/RequireAuth";
 import LoginPage from "@/features/auth/LoginPage";
-import RegisterPage from "@/features/auth/RegisterPage";
 import AppShell from "@/layouts/AppShell";
 import FocusPage from "@/features/focus/FocusPage";
 import InboxPage from "@/features/inbox/InboxPage";
@@ -43,7 +42,8 @@ export default function App() {
           <BrowserRouter>
             <Routes>
               <Route path="/login" element={<LoginPage />} />
-              <Route path="/register" element={<RegisterPage />} />
+              {/* Private app: sign-ups are closed (also enforced in the database). */}
+              <Route path="/register" element={<Navigate to="/login" replace />} />
 
               <Route
                 element={
