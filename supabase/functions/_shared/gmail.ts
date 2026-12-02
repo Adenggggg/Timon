@@ -1,6 +1,11 @@
 // Pure Gmail helpers: building the consent URL and turning Gmail API messages into email rows.
 
 export const GMAIL_SCOPE = "https://www.googleapis.com/auth/gmail.readonly";
+/** Read-only access to calendar events (not calendar settings or sharing). */
+export const CALENDAR_SCOPE = "https://www.googleapis.com/auth/calendar.events.readonly";
+
+/** Short names stored in gmail_accounts.scopes for the Google permissions Timon uses. */
+export type GrantedScope = "gmail" | "calendar";
 
 /** What we sync: recent inbox mail, minus the Promotions and Social tabs. */
 export const SYNC_QUERY = "in:inbox -category:promotions -category:social newer_than:30d";
@@ -12,7 +17,7 @@ export function buildAuthUrl(opts: { clientId: string; redirectUri: string; stat
     client_id: opts.clientId,
     redirect_uri: opts.redirectUri,
     response_type: "code",
-    scope: GMAIL_SCOPE,
+    scope: `${GMAIL_SCOPE} ${CALENDAR_SCOPE}`,
     access_type: "offline", // we need a refresh token for background sync
     prompt: "consent", // forces Google to return a refresh token even on re-connect
     include_granted_scopes: "true",

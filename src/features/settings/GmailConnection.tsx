@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { AlertTriangle, Loader2, Mail, RefreshCw } from "lucide-react";
+import { AlertTriangle, CalendarDays, Check, Loader2, Mail, RefreshCw } from "lucide-react";
 import { useWorkspace } from "@/data/WorkspaceContext";
 import { useToast } from "@/components/Toast";
 import { Button } from "@/components/ui/button";
@@ -78,7 +78,7 @@ export function GmailConnection() {
           <p className="text-xs text-muted-foreground truncate">
             {gmail
               ? `${gmail.email}${gmail.lastSyncedAt ? ` · synced ${timeAgo(gmail.lastSyncedAt)}` : ""}`
-              : "Read-only access to your inbox"}
+              : "Read-only access to your inbox and calendar"}
           </p>
         </div>
 
@@ -110,6 +110,23 @@ export function GmailConnection() {
         <p className="mt-2.5 ml-12 text-xs text-amber-700 dark:text-amber-300 flex items-start gap-1.5">
           <AlertTriangle size={13} className="shrink-0 mt-px" /> Last sync failed: {gmail.lastError}
         </p>
+      )}
+      {gmail && !needsReauth && (
+        <div className="mt-2.5 ml-12 flex items-center gap-2 text-xs text-muted-foreground flex-wrap">
+          <CalendarDays size={13} className="shrink-0" />
+          {gmail.calendar ? (
+            <span className="inline-flex items-center gap-1">
+              Calendar connected (read-only) <Check size={12} className="text-success" />
+            </span>
+          ) : (
+            <>
+              <span>Calendar not connected.</span>
+              <button onClick={connect} disabled={busy === "connect"} className="font-medium text-brand hover:underline disabled:opacity-50">
+                {busy === "connect" ? "Opening Google…" : "Add Calendar"}
+              </button>
+            </>
+          )}
+        </div>
       )}
       {gmail && (
         <button

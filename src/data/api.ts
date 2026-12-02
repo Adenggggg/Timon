@@ -2,7 +2,7 @@
 // Row-level security scopes every query to the signed-in user, so no user_id filters are needed.
 import { db } from "@/lib/supabase";
 import { dueLabelFor, receivedLabel } from "@/lib/dates";
-import type { Channel, Email, EmailSource, GmailStatus, Message, Priority, Project, ProjectColor, Task } from "./model";
+import type { CalendarEvent, Channel, Email, EmailSource, GmailStatus, Message, Priority, Project, ProjectColor, Task } from "./model";
 
 interface ProjectRow {
   id: number;
@@ -173,15 +173,23 @@ export async function resetDemoData(): Promise<void> {
 
 /** Tolerant: a missing table (migration not yet run) just means "not connected". */
 export async function fetchGmailStatus(): Promise<GmailStatus | null> {
-  const { data, error } = await db()
-    .from("gmail_accounts")
-    .select("email, status, last_synced_at, last_error")
-    .maybeSingle();
+  const cols = "email, status, last_synced_at, last_error";
+  let res = await db().from("gmail_accounts").select(`${cols}, scopes`).maybeSingle();
+  // 42703: the Calendar migration (scopes column) hasn't been run yet; Gmail still works.
+  if (res.error?.code === "42703") res = await db().from("gmail_accounts").select(cols).maybeSingle();
+  const { data, error } = res as { data: Record<string, unknown> | null; error: { message: string } | null };
   if (error || !data) {
     if (error) console.warn("Gmail status unavailable:", error.message);
     return null;
   }
-  return { email: data.email, status: data.status, lastSyncedAt: data.last_synced_at, lastError: data.last_error };
+  const scopes = Array.isArray(data.scopes) ? (data.scopes as string[]) : ["gmail"];
+  return {
+    email: data.email as string,
+    status: data.status as GmailStatus["status"],
+    lastSyncedAt: data.last_synced_at as string | null,
+    lastError: data.last_error as string | null,
+    calendar: scopes.includes("calendar"),
+  };
 }
 
 export interface GmailSyncResult {
@@ -190,22 +198,43 @@ export interface GmailSyncResult {
   markedRead: number;
 }
 
+/** Error from the gmail Edge Function, with its machine-readable `code` when it sent one. */
+export class GoogleServiceError extends Error {
+  code: string | null;
+  constructor(message: string, code: string | null) {
+    super(message);
+    this.code = code;
+  }
+}
+
 async function gmailFunction<T>(body: Record<string, unknown>): Promise<T> {
   const { data, error } = await db().functions.invoke("gmail", { body });
   if (error) {
     // FunctionsHttpError carries the Response; surface the function's own message.
     const ctx = (error as { context?: Response }).context;
     let message = error.message;
+    let code: string | null = null;
     if (ctx && typeof ctx.json === "function") {
       const payload = await ctx.json().catch(() => null);
       if (payload?.error) message = payload.error;
+      if (typeof payload?.code === "string") code = payload.code;
     }
     if (/Failed to send a request|Failed to fetch/i.test(message)) {
       message = "Gmail service unreachable. Are the Edge Functions deployed?";
     }
-    throw new Error(message);
+    throw new GoogleServiceError(message, code);
   }
   return data as T;
+}
+
+export interface EventsResult {
+  status: "ok" | "needs_reauth";
+  events: CalendarEvent[];
+}
+
+/** Calendar events in [from, to), live from Google. Throws GoogleServiceError (code "calendar_not_granted", ...). */
+export function fetchEvents(from: Date, to: Date): Promise<EventsResult> {
+  return gmailFunction<EventsResult>({ action: "events", timeMin: from.toISOString(), timeMax: to.toISOString() });
 }
 
 /** Returns Google's consent URL; the caller navigates the browser there. */

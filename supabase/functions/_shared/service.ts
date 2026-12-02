@@ -1,7 +1,8 @@
 // Gmail connect / callback / sync / disconnect logic, independent of Deno and Supabase
 // so it can be tested with a fake Google and an in-memory store.
 import { decrypt, encrypt, randomToken } from "./crypto.ts";
-import { buildAuthUrl, SYNC_MAX, SYNC_QUERY, toEmailRow, type EmailRow } from "./gmail.ts";
+import { buildAuthUrl, SYNC_MAX, SYNC_QUERY, toEmailRow, type EmailRow, type GrantedScope } from "./gmail.ts";
+import { CalendarNotGrantedError, listEvents, type CalendarEvent } from "./calendar.ts";
 import {
   exchangeCode,
   getMessage,
@@ -19,6 +20,8 @@ export interface GmailAccount {
   email: string;
   refreshTokenEnc: string;
   status: "active" | "needs_reauth";
+  /** Google permissions granted with the current refresh token. */
+  scopes: GrantedScope[];
 }
 
 /** Persistence the service needs. Implemented with supabase-js in store.ts. */
@@ -27,10 +30,10 @@ export interface Store {
   /** Deletes and returns the state row (single use). */
   consumeState(state: string): Promise<{ userId: string; returnTo: string; createdAt: Date } | null>;
   getAccount(userId: string): Promise<GmailAccount | null>;
-  saveAccount(userId: string, email: string, refreshTokenEnc: string): Promise<void>;
+  saveAccount(userId: string, email: string, refreshTokenEnc: string, scopes: GrantedScope[]): Promise<void>;
   updateAccount(
     userId: string,
-    patch: { status?: GmailAccount["status"]; lastSyncedAt?: Date; lastError?: string | null }
+    patch: { status?: GmailAccount["status"]; lastSyncedAt?: Date; lastError?: string | null; scopes?: GrantedScope[] }
   ): Promise<void>;
   deleteAccount(userId: string): Promise<void>;
   existingEmails(userId: string, externalIds: string[]): Promise<{ externalId: string; unread: boolean }[]>;
@@ -138,7 +141,7 @@ export function createGmailService(store: Store, cfg: ServiceConfig) {
       if (!tokens.refreshToken) return back(origin, { gmail: "error", reason: "exchange" });
 
       const email = await getProfileEmail(cfg.fetch, tokens.accessToken);
-      await store.saveAccount(st.userId, email, await encrypt(cfg.encryptionKey, tokens.refreshToken));
+      await store.saveAccount(st.userId, email, await encrypt(cfg.encryptionKey, tokens.refreshToken), tokens.scopes);
       await store.deleteEmails(st.userId, "demo"); // the inbox is real mail from now on
 
       try {
@@ -171,6 +174,43 @@ export function createGmailService(store: Store, cfg: ServiceConfig) {
           return { status: "needs_reauth", added: 0, markedRead: 0 };
         }
         await store.updateAccount(userId, { lastError: e instanceof Error ? e.message : String(e) });
+        throw e;
+      }
+    },
+
+    /**
+     * Calendar events in [timeMin, timeMax), fetched live from Google (never stored).
+     * Throws CalendarNotGrantedError if the user hasn't granted Calendar access.
+     */
+    async events(
+      userId: string,
+      timeMin: string,
+      timeMax: string
+    ): Promise<{ status: "ok" | "needs_reauth"; events: CalendarEvent[] }> {
+      const account = await store.getAccount(userId);
+      if (!account) throw new NotConnectedError("google is not connected");
+      if (!account.scopes.includes("calendar")) throw new CalendarNotGrantedError("calendar permission not granted");
+      if (account.status === "needs_reauth") return { status: "needs_reauth", events: [] };
+
+      let refreshToken: string;
+      try {
+        refreshToken = await decrypt(cfg.encryptionKey, account.refreshTokenEnc);
+      } catch {
+        await store.updateAccount(userId, { status: "needs_reauth", lastError: "stored token could not be decrypted" });
+        return { status: "needs_reauth", events: [] };
+      }
+      try {
+        const accessToken = await refreshAccessToken(cfg.fetch, cfg.google, refreshToken);
+        return { status: "ok", events: await listEvents(cfg.fetch, accessToken, timeMin, timeMax) };
+      } catch (e) {
+        if (e instanceof GoogleAuthError && e.needsReauth) {
+          await store.updateAccount(userId, { status: "needs_reauth", lastError: e.message });
+          return { status: "needs_reauth", events: [] };
+        }
+        if (e instanceof CalendarNotGrantedError) {
+          // Access was removed in the Google account; reflect it so the app offers "Add Calendar".
+          await store.updateAccount(userId, { scopes: account.scopes.filter((s) => s !== "calendar") });
+        }
         throw e;
       }
     },

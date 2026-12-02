@@ -1,5 +1,5 @@
 // Thin Google OAuth + Gmail REST client. `fetch` is injectable so tests can fake Google.
-import { GMAIL_SCOPE, type GmailMessage } from "./gmail.ts";
+import { CALENDAR_SCOPE, GMAIL_SCOPE, type GmailMessage, type GrantedScope } from "./gmail.ts";
 
 export type Fetch = typeof fetch;
 
@@ -37,10 +37,16 @@ export async function exchangeCode(f: Fetch, cfg: GoogleConfig, code: string) {
   if (!res.ok) throw new GoogleAuthError(`token exchange failed: ${json.error ?? res.status}`, false);
   const scopes = String(json.scope ?? "").split(" ");
   if (!scopes.includes(GMAIL_SCOPE)) {
-    // With granular consent the user can untick the Gmail box.
+    // With granular consent the user can untick the Gmail box. Gmail is required; Calendar is optional.
     throw new GoogleAuthError("gmail permission not granted", false);
   }
-  return { accessToken: json.access_token as string, refreshToken: json.refresh_token as string | undefined };
+  const granted: GrantedScope[] = ["gmail"];
+  if (scopes.includes(CALENDAR_SCOPE)) granted.push("calendar");
+  return {
+    accessToken: json.access_token as string,
+    refreshToken: json.refresh_token as string | undefined,
+    scopes: granted,
+  };
 }
 
 export async function refreshAccessToken(f: Fetch, cfg: GoogleConfig, refreshToken: string): Promise<string> {

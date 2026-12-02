@@ -1,6 +1,7 @@
 // Store implementation backed by Supabase, using the service-role client (bypasses RLS,
 // so every query below scopes by user_id explicitly).
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
+import type { GrantedScope } from "./gmail.ts";
 import type { GmailAccount, Store } from "./service.ts";
 
 function check<T>({ data, error }: { data: T; error: { message: string } | null }): T {
@@ -26,12 +27,18 @@ export function supabaseStore(db: SupabaseClient): Store {
 
     async getAccount(userId) {
       const row = check(
-        await db.from("gmail_accounts").select("email, refresh_token_enc, status").eq("user_id", userId).maybeSingle()
-      ) as { email: string; refresh_token_enc: string; status: GmailAccount["status"] } | null;
-      return row ? { email: row.email, refreshTokenEnc: row.refresh_token_enc, status: row.status } : null;
+        await db
+          .from("gmail_accounts")
+          .select("email, refresh_token_enc, status, scopes")
+          .eq("user_id", userId)
+          .maybeSingle()
+      ) as { email: string; refresh_token_enc: string; status: GmailAccount["status"]; scopes: GrantedScope[] } | null;
+      return row
+        ? { email: row.email, refreshTokenEnc: row.refresh_token_enc, status: row.status, scopes: row.scopes ?? ["gmail"] }
+        : null;
     },
 
-    async saveAccount(userId, email, refreshTokenEnc) {
+    async saveAccount(userId, email, refreshTokenEnc, scopes) {
       check(
         await db.from("gmail_accounts").upsert({
           user_id: userId,
@@ -39,6 +46,7 @@ export function supabaseStore(db: SupabaseClient): Store {
           refresh_token_enc: refreshTokenEnc,
           status: "active",
           last_error: null,
+          scopes,
         })
       );
     },
@@ -48,6 +56,7 @@ export function supabaseStore(db: SupabaseClient): Store {
       if (patch.status) row.status = patch.status;
       if (patch.lastSyncedAt) row.last_synced_at = patch.lastSyncedAt.toISOString();
       if (patch.lastError !== undefined) row.last_error = patch.lastError;
+      if (patch.scopes) row.scopes = patch.scopes;
       check(await db.from("gmail_accounts").update(row).eq("user_id", userId));
     },
 

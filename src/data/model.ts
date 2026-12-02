@@ -57,6 +57,23 @@ export interface GmailStatus {
   status: "active" | "needs_reauth";
   lastSyncedAt: string | null;
   lastError: string | null;
+  /** Read-only Calendar access granted (false for connections made before Calendar existed). */
+  calendar: boolean;
+}
+
+/** A Google Calendar event, fetched live (never stored). */
+export interface CalendarEvent {
+  id: string;
+  title: string;
+  start: string;
+  end: string;
+  allDay: boolean;
+  location: string | null;
+  meetingUrl: string | null;
+  htmlLink: string | null;
+  attendees: { email: string; name: string | null }[];
+  declined: boolean;
+  free: boolean;
 }
 
 export interface Project {

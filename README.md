@@ -101,6 +101,20 @@ URL to `ALLOWED_ORIGINS` when you deploy the app.
 
 Then open **Settings → Connected sources → Gmail → Connect**.
 
+## Google Calendar
+
+Focus shows **Today**: your meetings in a timeline, what's happening now (with a **Join** link shortly before a
+video call), how long you're free, tomorrow's first meeting, and meetings matched to your projects (by project name
+in the title, or an attendee who has emailed you about that project). Access is read-only
+(`calendar.events.readonly`), and events are fetched live through the `gmail` Edge Function (`action: "events"`);
+they are never stored in the database.
+
+Setup: in Google Cloud, enable the **Google Calendar API** and add the scope
+`https://www.googleapis.com/auth/calendar.events.readonly` under **Google Auth Platform → Data access**. Run
+`supabase/migrations/20261203120000_google_calendar.sql`, deploy the functions, then use **Settings → Gmail →
+Add Calendar** (or **Add Calendar** on Focus) to grant access. If you untick Calendar on Google's screen, Gmail still
+connects.
+
 ## How data flows
 
 - `src/lib/supabase.ts` — the Supabase client.

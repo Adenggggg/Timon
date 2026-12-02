@@ -32,6 +32,8 @@ import { PageHeader, SectionLabel } from "@/components/PageHeader";
 import { Menu } from "@/components/Menu";
 import { useTaskActions } from "@/features/tasks/TaskActionsContext";
 import { TaskMenu } from "@/features/tasks/TaskMenu";
+import { useCalendar } from "@/features/calendar/useCalendar";
+import { NowLine, TodaySchedule } from "@/features/calendar/TodaySchedule";
 
 const panel = "rounded-xl border bg-card shadow-xs";
 
@@ -76,6 +78,7 @@ export default function FocusPage() {
   const { user } = useAuth();
   const { emails, messages, projects } = useWorkspace();
   const actions = useTaskActions();
+  const calendar = useCalendar();
   const { open, done } = useFocusPlan();
   const [showDone, setShowDone] = useState(false);
 
@@ -122,7 +125,12 @@ export default function FocusPage() {
       <PageHeader
         eyebrow={longDate()}
         title={`${greeting()}, ${firstName}`}
-        description={summary}
+        description={
+          <>
+            {summary}
+            <NowLine state={calendar.state} now={calendar.now} />
+          </>
+        }
         actions={
           <Button onClick={() => actions.create()}>
             <Plus /> New task
@@ -257,6 +265,8 @@ export default function FocusPage() {
 
         {/* Right rail */}
         <aside className="space-y-4 min-w-0">
+          <TodaySchedule state={calendar.state} now={calendar.now} />
+
           <div className={cn(panel, "p-5 flex items-center gap-5")}>
             <ProgressRing value={percentDone} />
             <div className="min-w-0">

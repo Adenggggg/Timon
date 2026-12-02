@@ -1,7 +1,11 @@
-// POST /functions/v1/gmail  { action: "connect" | "sync" | "disconnect", returnTo?: string }
+// POST /functions/v1/gmail
+//   { action: "connect", returnTo?: string }
+//   { action: "sync" } | { action: "disconnect" }
+//   { action: "events", timeMin: ISO, timeMax: ISO }   (Google Calendar, read-only, max 8 days)
 // Called by the signed-in app with the user's Supabase access token.
 import { cors, gmailService, json, requireUser } from "../_shared/runtime.ts";
 import { NotConnectedError } from "../_shared/service.ts";
+import { CalendarApiDisabledError, CalendarNotGrantedError, parseWindow } from "../_shared/calendar.ts";
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
@@ -10,7 +14,7 @@ Deno.serve(async (req) => {
   const userId = await requireUser(req);
   if (!userId) return json({ error: "not signed in" }, 401);
 
-  let body: { action?: string; returnTo?: string };
+  let body: { action?: string; returnTo?: string; timeMin?: unknown; timeMax?: unknown };
   try {
     body = await req.json();
   } catch {
@@ -24,6 +28,11 @@ Deno.serve(async (req) => {
         return json({ url: await gmail.connect(userId, body.returnTo) });
       case "sync":
         return json(await gmail.sync(userId));
+      case "events": {
+        const w = parseWindow(body.timeMin, body.timeMax);
+        if (!w) return json({ error: "timeMin/timeMax must be ISO datetimes, at most 8 days apart" }, 400);
+        return json(await gmail.events(userId, w.timeMin, w.timeMax));
+      }
       case "disconnect":
         await gmail.disconnect(userId);
         return json({ ok: true });
@@ -32,6 +41,8 @@ Deno.serve(async (req) => {
     }
   } catch (e) {
     if (e instanceof NotConnectedError) return json({ error: e.message }, 404);
+    if (e instanceof CalendarNotGrantedError) return json({ error: e.message, code: "calendar_not_granted" }, 409);
+    if (e instanceof CalendarApiDisabledError) return json({ error: e.message, code: "calendar_api_disabled" }, 503);
     console.error("gmail function error", e);
     return json({ error: e instanceof Error ? e.message : "internal error" }, 500);
   }
