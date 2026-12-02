@@ -1,14 +1,18 @@
 // Pure Gmail helpers: building the consent URL and turning Gmail API messages into email rows.
+import { BRIEF_TAG } from "./brief.ts";
 
 export const GMAIL_SCOPE = "https://www.googleapis.com/auth/gmail.readonly";
 /** Read-only access to calendar events (not calendar settings or sharing). */
 export const CALENDAR_SCOPE = "https://www.googleapis.com/auth/calendar.events.readonly";
+/** Send-only: used to email the morning brief from your Gmail to yourself. Can't read or delete. */
+export const SEND_SCOPE = "https://www.googleapis.com/auth/gmail.send";
 
 /** Short names stored in gmail_accounts.scopes for the Google permissions Timon uses. */
-export type GrantedScope = "gmail" | "calendar";
+export type GrantedScope = "gmail" | "calendar" | "send";
 
 /** What we sync: recent inbox mail, minus the Promotions and Social tabs. */
-export const SYNC_QUERY = "in:inbox -category:promotions -category:social newer_than:30d";
+// Morning briefs (sent to yourself) carry BRIEF_TAG in the subject and are excluded here.
+export const SYNC_QUERY = `in:inbox -category:promotions -category:social newer_than:30d -subject:"${BRIEF_TAG}"`;
 export const SYNC_MAX = 50;
 const BODY_MAX = 20_000;
 
@@ -17,7 +21,7 @@ export function buildAuthUrl(opts: { clientId: string; redirectUri: string; stat
     client_id: opts.clientId,
     redirect_uri: opts.redirectUri,
     response_type: "code",
-    scope: `${GMAIL_SCOPE} ${CALENDAR_SCOPE}`,
+    scope: `${GMAIL_SCOPE} ${CALENDAR_SCOPE} ${SEND_SCOPE}`,
     access_type: "offline", // we need a refresh token for background sync
     prompt: "consent", // forces Google to return a refresh token even on re-connect
     include_granted_scopes: "true",

@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { LogOut, Loader2, RotateCcw, Sun, Moon, Monitor, MessageSquare, CalendarDays, Hash } from "lucide-react";
+import { LogOut, Loader2, RotateCcw, Sun, Moon, Monitor, MessageSquare, Hash } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "@/features/auth/AuthContext";
 import { useWorkspace } from "@/data/WorkspaceContext";
@@ -10,6 +10,7 @@ import { PageHeader } from "@/components/PageHeader";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { GmailConnection } from "./GmailConnection";
+import { MorningBrief } from "./MorningBrief";
 
 function Section({ title, description, children }: { title: string; description?: string; children: ReactNode }) {
   return (
@@ -31,7 +32,6 @@ const themes: { value: Theme; label: string; icon: typeof Sun }[] = [
 
 const comingSoon = [
   { name: "Slack", detail: "DMs and mentions", icon: Hash, tone: "bg-violet-100 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300" },
-  { name: "Google Calendar", detail: "Meetings and focus blocks", icon: CalendarDays, tone: "bg-sky-100 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300" },
   { name: "SMS", detail: "Text messages", icon: MessageSquare, tone: "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300" },
 ];
 
@@ -105,6 +105,10 @@ export default function SettingsPage() {
               </li>
             ))}
           </ul>
+        </Section>
+
+        <Section title="Morning brief" description="A short email each morning so you start the day knowing what matters.">
+          <MorningBrief />
         </Section>
 
         <Section title="Demo data" description="Your workspace is saved to your account. Resetting restores the sample tasks and messages (and sample emails if Gmail isn't connected). Real Gmail mail is never touched.">

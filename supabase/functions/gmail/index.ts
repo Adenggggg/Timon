@@ -2,9 +2,10 @@
 //   { action: "connect", returnTo?: string }
 //   { action: "sync" } | { action: "disconnect" }
 //   { action: "events", timeMin: ISO, timeMax: ISO }   (Google Calendar, read-only, max 8 days)
+//   { action: "brief_test" }                            (send the morning brief now, to yourself)
 // Called by the signed-in app with the user's Supabase access token.
-import { cors, gmailService, json, requireUser } from "../_shared/runtime.ts";
-import { NotConnectedError } from "../_shared/service.ts";
+import { appUrl, cors, gmailService, json, requireUser } from "../_shared/runtime.ts";
+import { NotConnectedError, SendNotGrantedError } from "../_shared/service.ts";
 import { CalendarApiDisabledError, CalendarNotGrantedError, parseWindow } from "../_shared/calendar.ts";
 
 Deno.serve(async (req) => {
@@ -33,6 +34,8 @@ Deno.serve(async (req) => {
         if (!w) return json({ error: "timeMin/timeMax must be ISO datetimes, at most 8 days apart" }, 400);
         return json(await gmail.events(userId, w.timeMin, w.timeMax));
       }
+      case "brief_test":
+        return json(await gmail.brief(userId, { appUrl: appUrl(), test: true }));
       case "disconnect":
         await gmail.disconnect(userId);
         return json({ ok: true });
@@ -42,6 +45,7 @@ Deno.serve(async (req) => {
   } catch (e) {
     if (e instanceof NotConnectedError) return json({ error: e.message }, 404);
     if (e instanceof CalendarNotGrantedError) return json({ error: e.message, code: "calendar_not_granted" }, 409);
+    if (e instanceof SendNotGrantedError) return json({ error: e.message, code: "send_not_granted" }, 409);
     if (e instanceof CalendarApiDisabledError) return json({ error: e.message, code: "calendar_api_disabled" }, 503);
     console.error("gmail function error", e);
     return json({ error: e instanceof Error ? e.message : "internal error" }, 500);

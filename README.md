@@ -115,6 +115,22 @@ Setup: in Google Cloud, enable the **Google Calendar API** and add the scope
 Add Calendar** (or **Add Calendar** on Focus) to grant access. If you untick Calendar on Google's screen, Gmail still
 connects.
 
+## Background sync and morning brief
+
+Every 15 minutes `pg_cron` calls the `cron` Edge Function, which syncs Gmail for connected accounts (even with Timon
+closed) and sends any morning briefs that are due. The call is authorized by a single-use token the database mints
+for each run (`cron_tokens`), so there is no shared secret to manage and nobody else can trigger the job.
+
+The **morning brief** (Settings → Morning brief) is emailed from your Gmail to yourself at the time you pick, in
+your browser's time zone: today's meetings and free time, tasks due or overdue, and who's waiting on you. It needs
+the `gmail.send` permission (send-only; it can't read or delete mail). One brief per day; if a run is missed it still
+goes out up to 3 hours late, otherwise that day is skipped. Briefs carry "(Timon brief)" in the subject and are
+excluded from Gmail sync. **Send test brief now** sends one immediately.
+
+Setup: add the scope `https://www.googleapis.com/auth/gmail.send` under **Google Auth Platform → Data access**, run
+`supabase/migrations/20261204000000_morning_brief.sql` (it enables `pg_cron` and `pg_net`), deploy the `gmail`,
+`gmail-callback` and `cron` functions, then **Allow sending** in Settings.
+
 ## How data flows
 
 - `src/lib/supabase.ts` — the Supabase client.

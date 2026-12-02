@@ -10,3 +10,7 @@ verify_jwt = false
 
 [functions.gmail-callback]
 verify_jwt = false
+
+# Called by pg_cron, authorized by a single-use token from the database (see cron/index.ts).
+[functions.cron]
+verify_jwt = false

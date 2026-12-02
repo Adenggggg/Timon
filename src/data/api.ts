@@ -2,7 +2,7 @@
 // Row-level security scopes every query to the signed-in user, so no user_id filters are needed.
 import { db } from "@/lib/supabase";
 import { dueLabelFor, receivedLabel } from "@/lib/dates";
-import type { CalendarEvent, Channel, Email, EmailSource, GmailStatus, Message, Priority, Project, ProjectColor, Task } from "./model";
+import type { BriefSettings, CalendarEvent, Channel, Email, EmailSource, GmailStatus, Message, Priority, Project, ProjectColor, Task } from "./model";
 
 interface ProjectRow {
   id: number;
@@ -189,6 +189,7 @@ export async function fetchGmailStatus(): Promise<GmailStatus | null> {
     lastSyncedAt: data.last_synced_at as string | null,
     lastError: data.last_error as string | null,
     calendar: scopes.includes("calendar"),
+    send: scopes.includes("send"),
   };
 }
 
@@ -254,4 +255,52 @@ export async function disconnectGmail(): Promise<void> {
 /** Deep link to the thread in Gmail, in the right account. */
 export function gmailThreadUrl(accountEmail: string, threadId: string) {
   return `https://mail.google.com/mail/?authuser=${encodeURIComponent(accountEmail)}#all/${encodeURIComponent(threadId)}`;
+}
+
+// ───────── Morning brief ─────────
+
+/** null when the morning-brief migration hasn't been run (feature unavailable). */
+export async function fetchBriefSettings(): Promise<BriefSettings | null> {
+  const { data, error } = await db()
+    .from("user_settings")
+    .select("brief_enabled, brief_time, time_zone, last_brief_on, last_brief_error")
+    .maybeSingle();
+  if (error) {
+    console.warn("Brief settings unavailable:", error.message);
+    return null;
+  }
+  return {
+    enabled: data?.brief_enabled ?? false,
+    time: String(data?.brief_time ?? "07:30").slice(0, 5),
+    timeZone: data?.time_zone ?? browserTimeZone() ?? "UTC",
+    lastSentOn: data?.last_brief_on ?? null,
+    lastError: data?.last_brief_error ?? null,
+  };
+}
+
+export async function saveBriefSettings(s: { enabled: boolean; time: string }): Promise<void> {
+  const { data: auth } = await db().auth.getUser();
+  if (!auth.user) throw new Error("not signed in");
+  unwrap(
+    await db()
+      .from("user_settings")
+      .upsert(
+        { user_id: auth.user.id, brief_enabled: s.enabled, brief_time: s.time, time_zone: browserTimeZone() ?? "UTC" },
+        { onConflict: "user_id" }
+      )
+  );
+}
+
+/** Sends the brief now (doesn't count as today's). Throws GoogleServiceError code "send_not_granted". */
+export function sendTestBrief(): Promise<{ status: "sent" | "needs_reauth"; subject?: string }> {
+  return gmailFunction({ action: "brief_test" });
+}
+
+/** The browser's IANA time zone, e.g. "Asia/Manila". */
+export function browserTimeZone(): string | undefined {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone;
+  } catch {
+    return undefined;
+  }
 }

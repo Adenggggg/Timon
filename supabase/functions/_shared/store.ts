@@ -101,5 +101,97 @@ export function supabaseStore(db: SupabaseClient): Store {
     async deleteEmails(userId, source) {
       check(await db.from("emails").delete().eq("user_id", userId).eq("source", source));
     },
+
+    // ── background jobs / morning brief ──
+
+    async consumeCronToken(token) {
+      if (!/^[0-9a-f-]{36}$/i.test(token)) return false;
+      const rows = check(
+        await db
+          .from("cron_tokens")
+          .delete()
+          .eq("token", token)
+          .gt("created_at", new Date(Date.now() - 5 * 60_000).toISOString())
+          .select("token")
+      ) as { token: string }[];
+      return rows.length === 1;
+    },
+
+    async connectedUserIds() {
+      const rows = check(await db.from("gmail_accounts").select("user_id").eq("status", "active")) as { user_id: string }[];
+      return rows.map((r) => r.user_id);
+    },
+
+    async getSettings(userId) {
+      const r = check(
+        await db.from("user_settings").select("brief_enabled, brief_time, time_zone, last_brief_on").eq("user_id", userId).maybeSingle()
+      ) as { brief_enabled: boolean; brief_time: string; time_zone: string; last_brief_on: string | null } | null;
+      return r ? { briefEnabled: r.brief_enabled, briefTime: r.brief_time, timeZone: r.time_zone, lastBriefOn: r.last_brief_on } : null;
+    },
+
+    async briefSubscribers() {
+      const rows = check(
+        await db.from("user_settings").select("user_id, brief_enabled, brief_time, time_zone, last_brief_on").eq("brief_enabled", true)
+      ) as { user_id: string; brief_enabled: boolean; brief_time: string; time_zone: string; last_brief_on: string | null }[];
+      return rows.map((r) => ({
+        userId: r.user_id,
+        briefEnabled: r.brief_enabled,
+        briefTime: r.brief_time,
+        timeZone: r.time_zone,
+        lastBriefOn: r.last_brief_on,
+      }));
+    },
+
+    async markBrief(userId, patch) {
+      const row: Record<string, unknown> = {};
+      if (patch.sentOn) row.last_brief_on = patch.sentOn;
+      if (patch.error !== undefined) row.last_brief_error = patch.error;
+      check(await db.from("user_settings").update(row).eq("user_id", userId));
+    },
+
+    async briefData(userId, localDate) {
+      const tasks = check(
+        await db
+          .from("tasks")
+          .select("title, priority, due_date, projects(name)")
+          .eq("user_id", userId)
+          .eq("done", false)
+          .lte("due_date", localDate)
+          .order("due_date")
+      ) as unknown as { title: string; priority: "high" | "medium" | "low"; due_date: string; projects: { name: string } | null }[];
+      const toTask = (t: (typeof tasks)[number]) => ({ title: t.title, priority: t.priority, dueDate: t.due_date, project: t.projects?.name ?? "" });
+      const rank = { high: 0, medium: 1, low: 2 };
+      const byPriority = (a: { priority: keyof typeof rank }, b: { priority: keyof typeof rank }) => rank[a.priority] - rank[b.priority];
+
+      // Unread mail from people in the last 3 days (skip obvious robots).
+      const since = new Date(Date.now() - 3 * 86_400_000).toISOString();
+      const emails = check(
+        await db
+          .from("emails")
+          .select("from_name, address, subject, received_at")
+          .eq("user_id", userId)
+          .eq("source", "gmail")
+          .eq("unread", true)
+          .gte("received_at", since)
+          .order("received_at", { ascending: false })
+          .limit(20)
+      ) as { from_name: string; address: string; subject: string; received_at: string }[];
+      const robot = /(no-?reply|notifications?|mailer|bounce|newsletter|updates?@|alerts?@|info@|support@)/i;
+
+      return {
+        today: tasks.filter((t) => t.due_date === localDate).map(toTask).sort(byPriority),
+        overdue: tasks.filter((t) => t.due_date < localDate).map(toTask),
+        waiting: emails
+          .filter((e) => !robot.test(e.address))
+          .slice(0, 5)
+          .map((e) => ({ from: e.from_name, subject: e.subject, receivedAt: e.received_at })),
+      };
+    },
+
+    async userName(userId) {
+      const { data } = await db.auth.admin.getUserById(userId);
+      const meta = data.user?.user_metadata as { name?: string } | undefined;
+      return meta?.name?.trim()?.split(" ")[0] || data.user?.email?.split("@")[0] || "there";
+    },
   };
 }

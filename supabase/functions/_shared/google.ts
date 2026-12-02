@@ -1,5 +1,5 @@
 // Thin Google OAuth + Gmail REST client. `fetch` is injectable so tests can fake Google.
-import { CALENDAR_SCOPE, GMAIL_SCOPE, type GmailMessage, type GrantedScope } from "./gmail.ts";
+import { CALENDAR_SCOPE, GMAIL_SCOPE, SEND_SCOPE, type GmailMessage, type GrantedScope } from "./gmail.ts";
 
 export type Fetch = typeof fetch;
 
@@ -42,6 +42,7 @@ export async function exchangeCode(f: Fetch, cfg: GoogleConfig, code: string) {
   }
   const granted: GrantedScope[] = ["gmail"];
   if (scopes.includes(CALENDAR_SCOPE)) granted.push("calendar");
+  if (scopes.includes(SEND_SCOPE)) granted.push("send");
   return {
     accessToken: json.access_token as string,
     refreshToken: json.refresh_token as string | undefined,
@@ -104,4 +105,19 @@ export async function mapLimit<T, R>(items: T[], limit: number, fn: (t: T) => Pr
   }
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
   return out;
+}
+
+export class SendNotGrantedError extends Error {}
+
+/** Sends a base64url RFC 2822 message from the user's mailbox (requires gmail.send). */
+export async function sendMessage(f: Fetch, accessToken: string, raw: string): Promise<string> {
+  const res = await f(`${API}/messages/send`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ raw }),
+  });
+  if (res.status === 401) throw new GoogleAuthError("gmail rejected access token", true);
+  if (res.status === 403) throw new SendNotGrantedError("permission to send email not granted");
+  if (!res.ok) throw new Error(`gmail send failed: ${res.status}`);
+  return ((await res.json()) as { id: string }).id;
 }

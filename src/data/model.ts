@@ -59,6 +59,17 @@ export interface GmailStatus {
   lastError: string | null;
   /** Read-only Calendar access granted (false for connections made before Calendar existed). */
   calendar: boolean;
+  /** Permission to send the morning brief from your Gmail to yourself. */
+  send: boolean;
+}
+
+export interface BriefSettings {
+  enabled: boolean;
+  /** "HH:MM" local time */
+  time: string;
+  timeZone: string;
+  lastSentOn: string | null;
+  lastError: string | null;
 }
 
 /** A Google Calendar event, fetched live (never stored). */

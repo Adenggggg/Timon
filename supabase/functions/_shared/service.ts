@@ -3,6 +3,7 @@
 import { decrypt, encrypt, randomToken } from "./crypto.ts";
 import { buildAuthUrl, SYNC_MAX, SYNC_QUERY, toEmailRow, type EmailRow, type GrantedScope } from "./gmail.ts";
 import { CalendarNotGrantedError, listEvents, type CalendarEvent } from "./calendar.ts";
+import { addDays, buildRawEmail, composeBrief, isBriefDue, localMidnight, localParts, type BriefData } from "./brief.ts";
 import {
   exchangeCode,
   getMessage,
@@ -12,6 +13,8 @@ import {
   mapLimit,
   refreshAccessToken,
   revokeToken,
+  sendMessage,
+  SendNotGrantedError,
   type Fetch,
   type GoogleConfig,
 } from "./google.ts";
@@ -40,6 +43,25 @@ export interface Store {
   insertEmails(userId: string, rows: EmailRow[]): Promise<void>;
   markEmailsRead(userId: string, externalIds: string[]): Promise<void>;
   deleteEmails(userId: string, source: "demo" | "gmail"): Promise<void>;
+  // ── background jobs / morning brief ──
+  /** Single-use: deletes the token and returns true only if it existed and is < 5 min old. */
+  consumeCronToken(token: string): Promise<boolean>;
+  /** Users with an active Google connection. */
+  connectedUserIds(): Promise<string[]>;
+  getSettings(userId: string): Promise<BriefSettings | null>;
+  /** All users with the brief turned on. */
+  briefSubscribers(): Promise<(BriefSettings & { userId: string })[]>;
+  markBrief(userId: string, patch: { sentOn?: string; error?: string | null }): Promise<void>;
+  /** Open tasks due on/before `localDate`, and recent unread Gmail from people. */
+  briefData(userId: string, localDate: string): Promise<Omit<BriefData, "events">>;
+  userName(userId: string): Promise<string>;
+}
+
+export interface BriefSettings {
+  briefEnabled: boolean;
+  briefTime: string;
+  timeZone: string;
+  lastBriefOn: string | null;
 }
 
 export interface ServiceConfig {
@@ -52,6 +74,8 @@ export interface ServiceConfig {
 }
 
 export class NotConnectedError extends Error {}
+export class UnauthorizedCronError extends Error {}
+export { SendNotGrantedError };
 
 const STATE_TTL_MS = 10 * 60 * 1000;
 const FETCH_CONCURRENCY = 8;
@@ -213,6 +237,95 @@ export function createGmailService(store: Store, cfg: ServiceConfig) {
         }
         throw e;
       }
+    },
+
+    /**
+     * Compose and send the morning brief from the user's Gmail to themselves.
+     * `test: true` sends immediately and doesn't count as today's brief.
+     */
+    async brief(userId: string, opts: { appUrl: string; test?: boolean }): Promise<{ status: "sent" | "needs_reauth"; subject?: string }> {
+      const account = await store.getAccount(userId);
+      if (!account) throw new NotConnectedError("google is not connected");
+      if (!account.scopes.includes("send")) throw new SendNotGrantedError("permission to send email not granted");
+      if (account.status === "needs_reauth") return { status: "needs_reauth" };
+
+      const settings = await store.getSettings(userId);
+      const timeZone = settings?.timeZone ?? "UTC";
+      const { date: localDate } = localParts(now(), timeZone);
+      const dayStart = localMidnight(localDate, timeZone);
+      const dayEnd = localMidnight(addDays(localDate, 1), timeZone);
+
+      let accessToken: string;
+      try {
+        const refreshToken = await decrypt(cfg.encryptionKey, account.refreshTokenEnc);
+        accessToken = await refreshAccessToken(cfg.fetch, cfg.google, refreshToken);
+      } catch (e) {
+        if (!(e instanceof GoogleAuthError) || e.needsReauth) {
+          await store.updateAccount(userId, { status: "needs_reauth", lastError: e instanceof Error ? e.message : String(e) });
+          return { status: "needs_reauth" };
+        }
+        throw e;
+      }
+
+      let events: CalendarEvent[] | null = null;
+      if (account.scopes.includes("calendar")) {
+        events = await listEvents(cfg.fetch, accessToken, dayStart.toISOString(), dayEnd.toISOString()).catch(() => null);
+      }
+      const data = await store.briefData(userId, localDate);
+      const name = await store.userName(userId);
+      const msg = composeBrief({ ...data, events }, { timeZone, localDate, dayStart, appUrl: opts.appUrl, name });
+
+      try {
+        await sendMessage(cfg.fetch, accessToken, buildRawEmail({ to: account.email, ...msg }));
+      } catch (e) {
+        if (e instanceof SendNotGrantedError) {
+          await store.updateAccount(userId, { scopes: account.scopes.filter((s) => s !== "send") });
+        }
+        throw e;
+      }
+      if (!opts.test) await store.markBrief(userId, { sentOn: localDate, error: null });
+      return { status: "sent", subject: msg.subject };
+    },
+
+    /** Every 15 minutes: background Gmail sync for all connected users, then any briefs due. */
+    async runCron(token: string, opts: { appUrl: string; log?: (msg: string, err?: unknown) => void }) {
+      if (!token || !(await store.consumeCronToken(token))) throw new UnauthorizedCronError("invalid cron token");
+      const log = opts.log ?? (() => {});
+      const result = { synced: 0, syncFailed: 0, briefsSent: 0, briefsFailed: 0 };
+
+      for (const userId of await store.connectedUserIds()) {
+        try {
+          const r = await this.sync(userId);
+          if (r.status === "ok") result.synced++;
+        } catch (e) {
+          result.syncFailed++;
+          log(`background sync failed for ${userId}`, e);
+        }
+      }
+
+      for (const s of await store.briefSubscribers()) {
+        const { due } = isBriefDue(s, now());
+        if (!due) continue;
+        try {
+          const r = await this.brief(s.userId, { appUrl: opts.appUrl });
+          if (r.status === "sent") result.briefsSent++;
+          else {
+            result.briefsFailed++;
+            await store.markBrief(s.userId, { error: "Google access expired. Reconnect in Settings." });
+          }
+        } catch (e) {
+          result.briefsFailed++;
+          const message =
+            e instanceof SendNotGrantedError
+              ? "Timon isn't allowed to send email yet. Use Settings → Allow sending."
+              : e instanceof Error
+                ? e.message
+                : String(e);
+          await store.markBrief(s.userId, { error: message });
+          log(`brief failed for ${s.userId}`, e);
+        }
+      }
+      return result;
     },
 
     async disconnect(userId: string): Promise<void> {

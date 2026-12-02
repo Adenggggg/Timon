@@ -19,6 +19,11 @@ export const admin = createClient(SUPABASE_URL, env("SUPABASE_SERVICE_ROLE_KEY")
 
 let service: ReturnType<typeof createGmailService> | null = null;
 
+/** The app's main URL (first of ALLOWED_ORIGINS): linked from the morning brief. */
+export function appUrl(): string {
+  return env("ALLOWED_ORIGINS").split(",")[0].trim().replace(/\/+$/, "");
+}
+
 export async function gmailService() {
   if (service) return service;
   const allowedOrigins = env("ALLOWED_ORIGINS")
