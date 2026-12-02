@@ -32,6 +32,7 @@ import { PageHeader, SectionLabel } from "@/components/PageHeader";
 import { Menu } from "@/components/Menu";
 import { useTaskActions } from "@/features/tasks/TaskActionsContext";
 import { TaskMenu } from "@/features/tasks/TaskMenu";
+import { SuggestionsPanel } from "./SuggestionsPanel";
 
 const panel = "rounded-xl border bg-card shadow-xs";
 
@@ -93,11 +94,14 @@ export default function FocusPage() {
   const unreadEmails = emails.filter((e) => e.unread);
   const unreadMsgs = messages.filter((m) => m.unread);
 
-  // Context for the "up next" task: unread mail/messages tied to the same project.
+  // Context for the "up next" task: the email it came from first, then mail/messages in the same project.
   const related = next
     ? [
         ...emails
-          .filter((e) => e.project === next.project)
+          .filter((e) => e.id === next.sourceEmailId)
+          .map((e) => ({ key: `e${e.id}`, who: e.from, text: e.subject, to: `/inbox?open=${e.id}`, icon: Mail })),
+        ...emails
+          .filter((e) => e.project === next.project && e.id !== next.sourceEmailId)
           .map((e) => ({ key: `e${e.id}`, who: e.from, text: e.subject, to: `/inbox?open=${e.id}`, icon: Mail })),
         ...messages
           .filter((m) => m.project === next.project)
@@ -209,6 +213,8 @@ export default function FocusPage() {
               </Button>
             </section>
           )}
+
+          <SuggestionsPanel />
 
           {soon.length > 0 && (
             <section>

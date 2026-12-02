@@ -2,7 +2,7 @@
 // Row-level security scopes every query to the signed-in user, so no user_id filters are needed.
 import { db } from "@/lib/supabase";
 import { dueLabelFor, receivedLabel } from "@/lib/dates";
-import type { Channel, Email, EmailSource, GmailStatus, Message, Priority, Project, ProjectColor, Task } from "./model";
+import type { Channel, Email, EmailSource, GmailStatus, Message, Priority, Project, ProjectColor, Task, TaskSuggestion } from "./model";
 
 interface ProjectRow {
   id: number;
@@ -18,6 +18,7 @@ interface TaskRow {
   done: boolean;
   priority: Priority;
   due_date: string | null;
+  source_email_id: number | null;
 }
 
 interface EmailRow {
@@ -34,6 +35,7 @@ interface EmailRow {
   unread: boolean;
   priority: Priority;
   received_at: string;
+  needs_action: boolean | null;
 }
 
 interface MessageRow {
@@ -52,12 +54,22 @@ export interface WorkspaceData {
   messages: Message[];
   /** null = Gmail not connected (or the Gmail migration isn't applied yet). */
   gmail: GmailStatus | null;
+  /** Pending AI task suggestions (empty if triage isn't set up). */
+  suggestions: TaskSuggestion[];
 }
 
-const TASK_COLS = "id, project_id, title, done, priority, due_date";
+const TASK_COLS = "id, project_id, title, done, priority, due_date, source_email_id";
 
 export function toTask(r: TaskRow): Task {
-  return { id: r.id, title: r.title, done: r.done, priority: r.priority, dueDate: r.due_date, due: dueLabelFor(r.due_date) };
+  return {
+    id: r.id,
+    title: r.title,
+    done: r.done,
+    priority: r.priority,
+    dueDate: r.due_date,
+    due: dueLabelFor(r.due_date),
+    sourceEmailId: r.source_email_id,
+  };
 }
 
 function unwrap<T>({ data, error }: { data: T | null; error: { message: string; code?: string } | null }): T {
@@ -78,18 +90,19 @@ function unwrap<T>({ data, error }: { data: T | null; error: { message: string; 
 
 export async function fetchWorkspace(): Promise<WorkspaceData> {
   const client = db();
-  const [p, t, e, m, gmail] = await Promise.all([
+  const [p, t, e, m, gmail, suggestionRows] = await Promise.all([
     client.from("projects").select("id, name, color, due_soon").order("id"),
     client.from("tasks").select(TASK_COLS).order("id"),
     client
       .from("emails")
-      .select("id, source, external_id, thread_id, project_id, from_name, address, subject, preview, body, unread, priority, received_at")
+      .select("id, source, external_id, thread_id, project_id, from_name, address, subject, preview, body, unread, priority, received_at, needs_action")
       .order("received_at", { ascending: false }),
     client
       .from("messages")
       .select("id, project_id, from_name, channel, text, unread, received_at")
       .order("received_at", { ascending: false }),
     fetchGmailStatus(),
+    fetchSuggestionRows(),
   ]);
   const projectRows = unwrap<ProjectRow[]>(p);
   const taskRows = unwrap<TaskRow[]>(t);
@@ -107,6 +120,18 @@ export async function fetchWorkspace(): Promise<WorkspaceData> {
       tasks: taskRows.filter((x) => x.project_id === r.id).map(toTask),
     })),
     gmail,
+    suggestions: suggestionRows.map((r) => ({
+      id: r.id,
+      emailId: r.email_id,
+      title: r.title,
+      dueDate: r.due_date,
+      due: dueLabelFor(r.due_date),
+      priority: r.priority,
+      project: r.project_id ? (nameOf.get(r.project_id) ?? null) : null,
+      reason: r.reason,
+      from: r.emails?.from_name ?? "",
+      subject: r.emails?.subject ?? "",
+    })),
     emails: emailRows.map((r) => ({
       id: r.id,
       source: r.source,
@@ -122,6 +147,7 @@ export async function fetchWorkspace(): Promise<WorkspaceData> {
       unread: r.unread,
       priority: r.priority,
       project: r.project_id ? (nameOf.get(r.project_id) ?? null) : null,
+      needsAction: r.needs_action,
     })),
     messages: messageRows.map((r) => ({
       id: r.id,
@@ -188,6 +214,18 @@ export interface GmailSyncResult {
   status: "ok" | "needs_reauth";
   added: number;
   markedRead: number;
+  /** Absent when the deployed function predates AI triage. */
+  triaged?: number;
+  suggested?: number;
+}
+
+/** Sent with connect/sync so "by Friday" resolves to the user's local Friday. */
+function browserTimeZone(): string | undefined {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone;
+  } catch {
+    return undefined;
+  }
 }
 
 async function gmailFunction<T>(body: Record<string, unknown>): Promise<T> {
@@ -210,12 +248,12 @@ async function gmailFunction<T>(body: Record<string, unknown>): Promise<T> {
 
 /** Returns Google's consent URL; the caller navigates the browser there. */
 export async function startGmailConnect(): Promise<string> {
-  const { url } = await gmailFunction<{ url: string }>({ action: "connect", returnTo: window.location.origin });
+  const { url } = await gmailFunction<{ url: string }>({ action: "connect", returnTo: window.location.origin, timeZone: browserTimeZone() });
   return url;
 }
 
 export function syncGmail(): Promise<GmailSyncResult> {
-  return gmailFunction<GmailSyncResult>({ action: "sync" });
+  return gmailFunction<GmailSyncResult>({ action: "sync", timeZone: browserTimeZone() });
 }
 
 export async function disconnectGmail(): Promise<void> {
@@ -225,4 +263,40 @@ export async function disconnectGmail(): Promise<void> {
 /** Deep link to the thread in Gmail, in the right account. */
 export function gmailThreadUrl(accountEmail: string, threadId: string) {
   return `https://mail.google.com/mail/?authuser=${encodeURIComponent(accountEmail)}#all/${encodeURIComponent(threadId)}`;
+}
+
+// ───────── AI task suggestions ─────────
+
+interface SuggestionRow {
+  id: number;
+  email_id: number;
+  title: string;
+  due_date: string | null;
+  priority: Priority;
+  project_id: number | null;
+  reason: string;
+  emails: { from_name: string; subject: string } | null;
+}
+
+/** Tolerant: before the triage migration runs there are simply no suggestions. */
+async function fetchSuggestionRows(): Promise<SuggestionRow[]> {
+  const { data, error } = await db()
+    .from("task_suggestions")
+    .select("id, email_id, title, due_date, priority, project_id, reason, emails(from_name, subject)")
+    .eq("status", "pending")
+    .order("created_at", { ascending: false });
+  if (error) {
+    console.warn("Task suggestions unavailable:", error.message);
+    return [];
+  }
+  return (data ?? []) as unknown as SuggestionRow[];
+}
+
+/** Creates the task (linked to its email) and marks the suggestion accepted, atomically. */
+export async function acceptSuggestion(id: number): Promise<number> {
+  return unwrap<number>(await db().rpc("accept_task_suggestion", { suggestion_id: id }));
+}
+
+export async function setSuggestionStatus(id: number, status: "pending" | "dismissed"): Promise<void> {
+  unwrap(await db().from("task_suggestions").update({ status }).eq("id", id));
 }

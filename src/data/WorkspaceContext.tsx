@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AlertTriangle, Loader2 } from "lucide-react";
-import type { Email, GmailStatus, Message, Project, Task, Priority, DueLabel } from "./model";
+import type { Email, GmailStatus, Message, Project, Task, TaskSuggestion, Priority, DueLabel } from "./model";
 import { plural } from "@/lib/format";
 import * as api from "./api";
 import { dueDateFor, dueLabelFor } from "@/lib/dates";
@@ -56,6 +56,12 @@ interface WorkspaceValue {
   /** Pull new mail. `silent` hides "up to date" toasts (used for background syncs). */
   syncGmail: (opts?: { silent?: boolean }) => Promise<void>;
   disconnectGmail: () => Promise<void>;
+
+  /** Tasks Claude proposed from email, awaiting Accept / Dismiss. */
+  suggestions: TaskSuggestion[];
+  acceptSuggestion: (id: number) => Promise<void>;
+  /** Dismiss with an Undo toast. */
+  dismissSuggestion: (id: number) => void;
 }
 
 const WorkspaceContext = createContext<WorkspaceValue | undefined>(undefined);
@@ -115,8 +121,12 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         await load();
         if (r.status === "needs_reauth") {
           toast({ message: "Gmail access expired. Reconnect it in Settings." });
-        } else if (r.added > 0) {
-          toast({ message: `${plural(r.added, "new email")} from Gmail` });
+        } else if (r.added > 0 || r.suggested) {
+          const parts = [
+            r.added > 0 && `${plural(r.added, "new email")} from Gmail`,
+            r.suggested && `${plural(r.suggested, "suggested task")} on Focus`,
+          ].filter(Boolean);
+          toast({ message: parts.join(" · ") });
         } else if (!silent) {
           toast({ message: "Inbox is up to date" });
         }
@@ -154,7 +164,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<WorkspaceValue | null>(() => {
     if (!data) return null;
-    const { projects, emails, messages, gmail } = data;
+    const { projects, emails, messages, gmail, suggestions } = data;
 
     const setProjects = (fn: (ps: Project[]) => Project[]) => setData((d) => (d ? { ...d, projects: fn(d.projects) } : d));
     const setEmails = (fn: (es: Email[]) => Email[]) => setData((d) => (d ? { ...d, emails: fn(d.emails) } : d));
@@ -222,7 +232,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         if (pid === undefined) return;
         const id = tempId.current--;
         const dueDate = dueDateFor(due);
-        const optimistic: Task = { id, title, priority, done: false, dueDate, due: dueLabelFor(dueDate) };
+        const optimistic: Task = { id, title, priority, done: false, dueDate, due: dueLabelFor(dueDate), sourceEmailId: null };
         setProjects((ps) => ps.map((p) => (p.id === pid ? { ...p, tasks: [...p.tasks, optimistic] } : p)));
 
         const insert = api.insertTask({ project_id: pid, title, priority, due_date: dueDate });
@@ -308,6 +318,36 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       disconnectGmail: async () => {
         await api.disconnectGmail();
         await load();
+      },
+
+      suggestions,
+      acceptSuggestion: async (id) => {
+        const s = suggestions.find((x) => x.id === id);
+        setData((d) => (d ? { ...d, suggestions: d.suggestions.filter((x) => x.id !== id) } : d));
+        try {
+          await api.acceptSuggestion(id);
+          await load(); // pick up the new task with its real id
+          if (s) toast({ message: `Added "${s.title}" to your tasks` });
+        } catch (e) {
+          toast({ message: `Couldn't add task: ${e instanceof Error ? e.message : "network error"}` });
+          load();
+        }
+      },
+      dismissSuggestion: (id) => {
+        const s = suggestions.find((x) => x.id === id);
+        if (!s) return;
+        setData((d) => (d ? { ...d, suggestions: d.suggestions.filter((x) => x.id !== id) } : d));
+        persist(() => api.setSuggestionStatus(id, "dismissed"));
+        toast({
+          message: "Suggestion dismissed",
+          action: {
+            label: "Undo",
+            onClick: () => {
+              setData((d) => (d ? { ...d, suggestions: [s, ...d.suggestions] } : d));
+              persist(() => api.setSuggestionStatus(id, "pending"));
+            },
+          },
+        });
       },
     };
   }, [data, load, toast, gmailSyncing, syncGmail]);

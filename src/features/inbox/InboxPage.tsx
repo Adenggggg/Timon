@@ -15,7 +15,15 @@ import { PageHeader, EmptyState } from "@/components/PageHeader";
 import { SplitView } from "@/components/SplitView";
 import { Tabs } from "@/components/Tabs";
 
-type Filter = "all" | "unread" | "important";
+type Filter = "all" | "action" | "unread" | "important";
+
+function NeedsActionBadge() {
+  return (
+    <span className="inline-flex items-center text-[11px] font-medium px-2 py-0.5 rounded-full ring-1 ring-inset bg-brand-soft text-brand ring-brand/20">
+      Needs action
+    </span>
+  );
+}
 
 export default function InboxPage() {
   const { emails, projects, setEmailUnread, markAllEmailsRead, addTask, gmail, gmailSyncing, syncGmail, connectGmail } = useWorkspace();
@@ -49,10 +57,12 @@ export default function InboxPage() {
 
   const unreadCount = emails.filter((e) => e.unread).length;
   const importantCount = emails.filter((e) => e.priority === "high").length;
+  const actionCount = emails.filter((e) => e.needsAction).length;
 
   const visible = useMemo(() => {
     const term = q.trim().toLowerCase();
     return emails.filter((e) => {
+      if (filter === "action" && !e.needsAction) return false;
       if (filter === "unread" && !e.unread) return false;
       if (filter === "important" && e.priority !== "high") return false;
       if (term && ![e.from, e.subject, e.preview].some((s) => s.toLowerCase().includes(term))) return false;
@@ -123,6 +133,9 @@ export default function InboxPage() {
           onChange={setFilter}
           options={[
             { value: "all", label: "All" },
+            ...(actionCount > 0 || filter === "action"
+              ? [{ value: "action" as const, label: "Needs action", count: actionCount }]
+              : []),
             { value: "unread", label: "Unread", count: unreadCount },
             { value: "important", label: "Important", count: importantCount },
           ]}
@@ -176,8 +189,9 @@ export default function InboxPage() {
                       </div>
                       <p className={cn("text-sm truncate", e.unread ? "text-foreground" : "text-muted-foreground")}>{e.subject}</p>
                       <p className="text-xs text-muted-foreground truncate mt-0.5">{e.preview}</p>
-                      {(e.project || e.priority === "high") && (
-                        <div className="flex items-center gap-1.5 mt-2">
+                      {(e.project || e.priority === "high" || e.needsAction) && (
+                        <div className="flex items-center gap-1.5 mt-2 flex-wrap">
+                          {e.needsAction && <NeedsActionBadge />}
                           {e.priority === "high" && <PriorityBadge priority="high" />}
                           {e.project && <ProjectTag name={e.project} color={projectColor(e.project)} />}
                         </div>
@@ -193,6 +207,7 @@ export default function InboxPage() {
           selected && (
             <article className="p-5 sm:p-7 animate-in fade-in duration-200">
               <div className="flex flex-wrap items-center gap-2 mb-3">
+                {selected.needsAction && <NeedsActionBadge />}
                 <PriorityBadge priority={selected.priority} />
                 {selected.project && <ProjectTag name={selected.project} color={projectColor(selected.project)} />}
               </div>

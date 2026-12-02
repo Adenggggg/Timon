@@ -1,7 +1,9 @@
 // Deno-side wiring shared by the gmail functions: env, clients, CORS.
 import { createClient } from "npm:@supabase/supabase-js@2";
+import Anthropic from "npm:@anthropic-ai/sdk@1.16.0";
 import { importKey } from "./crypto.ts";
-import { createGmailService } from "./service.ts";
+import { createGmailService, type TriageConfig } from "./service.ts";
+import type { Classifier } from "./triage.ts";
 import { supabaseStore } from "./store.ts";
 
 function env(name: string): string {
@@ -16,6 +18,31 @@ export const SUPABASE_URL = env("SUPABASE_URL");
 export const admin = createClient(SUPABASE_URL, env("SUPABASE_SERVICE_ROLE_KEY"), {
   auth: { persistSession: false, autoRefreshToken: false },
 });
+
+/**
+ * AI triage is enabled when ANTHROPIC_API_KEY is set. TRIAGE_MODEL optionally overrides the
+ * model (default claude-opus-5-5; e.g. claude-haiku-5-5 for a much cheaper run).
+ */
+function triageConfig(): TriageConfig | undefined {
+  const apiKey = Deno.env.get("ANTHROPIC_API_KEY");
+  if (!apiKey) return undefined;
+  const anthropic = new Anthropic({ apiKey });
+
+  const classify: Classifier = async (req) => {
+    const res = await anthropic.beta.messages.create(req);
+    const text = res.content.map((b) => (b.type === "text" ? b.text : "")).join("");
+    return { stopReason: res.stop_reason, text };
+  };
+
+  return {
+    classify,
+    model: Deno.env.get("TRIAGE_MODEL") || undefined,
+    log: (msg, err) => {
+      if (err instanceof Anthropic.APIError) console.error(msg, `HTTP ${err.status}`, err.message);
+      else console.error(msg, err);
+    },
+  };
+}
 
 let service: ReturnType<typeof createGmailService> | null = null;
 
@@ -34,6 +61,7 @@ export async function gmailService() {
     encryptionKey: await importKey(env("TOKEN_ENCRYPTION_KEY")),
     allowedOrigins,
     fetch,
+    triage: triageConfig(),
   });
   return service;
 }

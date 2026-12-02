@@ -1,4 +1,4 @@
-// POST /functions/v1/gmail  { action: "connect" | "sync" | "disconnect", returnTo?: string }
+// POST /functions/v1/gmail  { action: "connect" | "sync" | "disconnect", returnTo?: string, timeZone?: string }
 // Called by the signed-in app with the user's Supabase access token.
 import { cors, gmailService, json, requireUser } from "../_shared/runtime.ts";
 import { NotConnectedError } from "../_shared/service.ts";
@@ -10,7 +10,7 @@ Deno.serve(async (req) => {
   const userId = await requireUser(req);
   if (!userId) return json({ error: "not signed in" }, 401);
 
-  let body: { action?: string; returnTo?: string };
+  let body: { action?: string; returnTo?: string; timeZone?: string };
   try {
     body = await req.json();
   } catch {
@@ -21,9 +21,9 @@ Deno.serve(async (req) => {
     const gmail = await gmailService();
     switch (body.action) {
       case "connect":
-        return json({ url: await gmail.connect(userId, body.returnTo) });
+        return json({ url: await gmail.connect(userId, body.returnTo, body.timeZone) });
       case "sync":
-        return json(await gmail.sync(userId));
+        return json(await gmail.sync(userId, body.timeZone));
       case "disconnect":
         await gmail.disconnect(userId);
         return json({ ok: true });

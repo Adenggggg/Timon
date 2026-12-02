@@ -101,6 +101,20 @@ URL to `ALLOWED_ORIGINS` when you deploy the app.
 
 Then open **Settings → Connected sources → Gmail → Connect**.
 
+## AI email triage
+
+After each Gmail sync, the `gmail` Edge Function sends new emails to Claude (batches of 10, up to 20 per sync).
+For each email Claude decides whether it **needs action from you**, sets a real priority (replacing Gmail's noisy
+"Important" flag), picks a project, and, if action is needed, drafts a task with a due date taken from the email.
+Suggestions appear on **Focus → Suggested from your inbox**; nothing becomes a task until you click **Accept**.
+
+- Model: `claude-opus-5-5` at low effort (about 1¢ per email). Set the Edge Function secret
+  `TRIAGE_MODEL=claude-haiku-5-5` for a much cheaper run.
+- Requires the secret `ANTHROPIC_API_KEY` (from console.anthropic.com). Without it, sync works as before and triage is off.
+- Email bodies are capped at 3,000 characters for triage (the full email is still stored). Email content is sent to
+  the Anthropic API.
+- An email whose triage fails is retried on the next sync, up to 3 times.
+
 ## How data flows
 
 - `src/lib/supabase.ts` — the Supabase client.

@@ -27,6 +27,8 @@ export interface Email {
   unread: boolean;
   priority: Priority;
   project: string | null;
+  /** AI triage verdict; null until triaged (and always null for demo emails). */
+  needsAction: boolean | null;
 }
 
 export interface Message {
@@ -49,6 +51,23 @@ export interface Task {
   dueDate: string | null;
   /** Derived from dueDate */
   due: DueLabel;
+  /** The email this task was created from (accepted suggestion), if any. */
+  sourceEmailId: number | null;
+}
+
+/** A task Claude proposed from an email, waiting for Accept / Dismiss. */
+export interface TaskSuggestion {
+  id: number;
+  emailId: number;
+  title: string;
+  dueDate: string | null;
+  due: DueLabel;
+  priority: Priority;
+  project: string | null;
+  /** One sentence on what the email asks for. */
+  reason: string;
+  from: string;
+  subject: string;
 }
 
 /** The user's Gmail connection as visible to the browser (never includes tokens). */
