@@ -173,9 +173,6 @@ export async function setMessagesUnread(ids: number[], unread: boolean): Promise
   if (ids.length) unwrap(await db().from("messages").update({ unread }).in("id", ids));
 }
 
-export async function resetDemoData(): Promise<void> {
-  unwrap(await db().rpc("reset_demo_data"));
-}
 
 // ───────── Gmail ─────────
 

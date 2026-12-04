@@ -1,9 +1,7 @@
-import { useState, type ReactNode } from "react";
-import { LogOut, Loader2, RotateCcw, Sun, Moon, Monitor, MessageSquare, Hash } from "lucide-react";
+import type { ReactNode } from "react";
+import { LogOut, Sun, Moon, Monitor, MessageSquare, Hash } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "@/features/auth/AuthContext";
-import { useWorkspace } from "@/data/WorkspaceContext";
-import { useToast } from "@/components/Toast";
 import { useTheme, type Theme } from "@/features/theme/ThemeContext";
 import { Avatar } from "@/components/Avatar";
 import { PageHeader } from "@/components/PageHeader";
@@ -38,9 +36,6 @@ const comingSoon = [
 export default function SettingsPage() {
   const { user, logout } = useAuth();
   const { theme, setTheme } = useTheme();
-  const { resetDemoData } = useWorkspace();
-  const toast = useToast();
-  const [resetting, setResetting] = useState(false);
   const navigate = useNavigate();
 
   async function handleLogout() {
@@ -109,27 +104,6 @@ export default function SettingsPage() {
 
         <Section title="Morning brief" description="A short email each morning so you start the day knowing what matters.">
           <MorningBrief />
-        </Section>
-
-        <Section title="Demo data" description="Your workspace is saved to your account. Resetting restores the sample tasks and messages (and sample emails if Gmail isn't connected). Real Gmail mail is never touched.">
-          <Button
-            variant="outline"
-            disabled={resetting}
-            onClick={async () => {
-              if (!window.confirm("Reset tasks and messages to the demo data? Your task changes will be lost. Synced Gmail mail is kept.")) return;
-              setResetting(true);
-              try {
-                await resetDemoData();
-                toast({ message: "Demo data restored" });
-              } catch (e) {
-                toast({ message: `Reset failed: ${e instanceof Error ? e.message : "network error"}` });
-              } finally {
-                setResetting(false);
-              }
-            }}
-          >
-            {resetting ? <Loader2 className="animate-spin" /> : <RotateCcw />} Reset demo data
-          </Button>
         </Section>
 
         <Section title="Session" description="Sign out of Timon on this device.">

@@ -49,7 +49,6 @@ interface WorkspaceValue {
   setMessageUnread: (id: number, unread: boolean) => void;
   markAllEmailsRead: () => void;
   markAllMessagesRead: () => void;
-  resetDemoData: () => Promise<void>;
 
   /** Create a project; rejects with a readable message (e.g. duplicate name). */
   addProject: (name: string, color: ProjectColor) => Promise<void>;
@@ -321,10 +320,6 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         setProjects((ps) => ps.filter((p) => p.id !== id));
       },
 
-      resetDemoData: async () => {
-        await api.resetDemoData();
-        await load();
-      },
 
       gmail,
       gmailSyncing,
