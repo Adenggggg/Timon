@@ -26,7 +26,7 @@ export function Tabs<T extends string>({
             aria-selected={active}
             onClick={() => onChange(o.value)}
             className={cn(
-              "px-3 py-1.5 rounded-md text-xs font-medium transition-all flex items-center gap-1.5",
+              "px-3 py-1.5 rounded-md text-xs font-medium transition-all flex items-center gap-1.5 whitespace-nowrap",
               "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40",
               active
                 ? "bg-card text-foreground shadow-sm"
