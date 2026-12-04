@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
-import { Plus, ChevronDown, Flame } from "lucide-react";
+import { Plus, ChevronDown, Flame, MoreHorizontal, Pencil, Trash2, FolderOpen } from "lucide-react";
 import { useWorkspace } from "@/data/WorkspaceContext";
-import { colorMap, isDueSoon, type Project } from "@/data/model";
+import { colorMap, isDueSoon, PROJECT_COLORS, type Project } from "@/data/model";
 import { toISODate } from "@/lib/dates";
 import { byUrgency } from "@/features/focus/useFocusPlan";
 import { cn } from "@/lib/utils";
@@ -15,8 +15,20 @@ import { Tabs } from "@/components/Tabs";
 import { Button } from "@/components/ui/button";
 import { useTaskActions } from "@/features/tasks/TaskActionsContext";
 import { TaskMenu } from "@/features/tasks/TaskMenu";
+import { Menu } from "@/components/Menu";
+import { EmptyState } from "@/components/PageHeader";
+import { useToast } from "@/components/Toast";
+import { ProjectDialog, type ProjectDraft } from "./ProjectDialog";
 
-function ProjectCard({ project }: { project: Project }) {
+function ProjectCard({
+  project,
+  onEdit,
+  onDelete,
+}: {
+  project: Project;
+  onEdit: () => void;
+  onDelete: () => void;
+}) {
   const { addTask } = useWorkspace();
   const actions = useTaskActions();
   const [showDone, setShowDone] = useState(false);
@@ -55,6 +67,23 @@ function ProjectCard({ project }: { project: Project }) {
               <Flame size={11} /> Due soon
             </span>
           )}
+          <Menu
+            label={`Actions for project ${project.name}`}
+            entries={[
+              { type: "item", label: "Edit name & color", icon: Pencil, onSelect: onEdit },
+              { type: "separator" },
+              { type: "item", label: "Delete project", icon: Trash2, danger: true, onSelect: onDelete },
+            ]}
+            trigger={(props) => (
+              <button
+                type="button"
+                {...props}
+                className="size-8 -mr-1.5 flex items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+              >
+                <MoreHorizontal size={16} />
+              </button>
+            )}
+          />
         </div>
         <div className="flex items-center gap-3 mt-4">
           <div className="flex-1 h-1.5 rounded-full bg-muted overflow-hidden">
@@ -121,9 +150,41 @@ function ProjectCard({ project }: { project: Project }) {
 type Filter = "all" | "soon";
 
 export default function ProjectsPage() {
-  const { projects } = useWorkspace();
+  const { projects, addProject, updateProject, deleteProject } = useWorkspace();
   const actions = useTaskActions();
+  const toast = useToast();
   const [filter, setFilter] = useState<Filter>("all");
+  const [projectDraft, setProjectDraft] = useState<ProjectDraft | null>(null);
+
+  async function saveProject(d: ProjectDraft) {
+    if (d.id === undefined) {
+      await addProject(d.name, d.color);
+      toast({ message: `Created “${d.name}”` });
+    } else {
+      await updateProject(d.id, { name: d.name, color: d.color });
+    }
+    setProjectDraft(null);
+  }
+
+  async function removeProject(p: Project) {
+    if (projects.length <= 1) {
+      toast({ message: "Keep at least one project. Create another before deleting this one." });
+      return;
+    }
+    const n = p.tasks.length;
+    const what = n ? ` and its ${plural(n, "task")}` : "";
+    if (!window.confirm(`Delete “${p.name}”${what}? This can't be undone.`)) return;
+    try {
+      await deleteProject(p.id);
+      toast({ message: `Deleted “${p.name}”` });
+    } catch (e) {
+      toast({ message: `Couldn't delete: ${e instanceof Error ? e.message : "network error"}` });
+    }
+  }
+
+  // Suggest a color the user hasn't used yet.
+  const used = new Set(projects.map((p) => p.color));
+  const nextColor = PROJECT_COLORS.find((c) => !used.has(c)) ?? "blue";
 
   const all = projects.flatMap((p) => p.tasks);
   const openCount = all.filter((t) => !t.done).length;
@@ -147,17 +208,36 @@ export default function ProjectsPage() {
               { value: "soon", label: "Due soon", count: soonCount },
             ]}
           />
-          <Button size="sm" onClick={() => actions.create()}>
+          <Button size="sm" variant="outline" onClick={() => actions.create()}>
             <Plus /> New task
+          </Button>
+          <Button size="sm" onClick={() => setProjectDraft({ name: "", color: nextColor })}>
+            <FolderOpen /> New project
           </Button>
           </>
         }
       />
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 lg:gap-5 items-start">
-        {visible.map((p) => (
-          <ProjectCard key={p.id} project={p} />
-        ))}
-      </div>
+      {visible.length === 0 ? (
+        <div className="rounded-xl border bg-card shadow-xs">
+          <EmptyState
+            icon={<FolderOpen size={20} />}
+            title={filter === "soon" ? "Nothing due soon" : "No projects yet"}
+            description={filter === "soon" ? "No project has open tasks due in the next 2 days." : "Create a project to group your tasks."}
+          />
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 lg:gap-5 items-start">
+          {visible.map((p) => (
+            <ProjectCard
+              key={p.id}
+              project={p}
+              onEdit={() => setProjectDraft({ id: p.id, name: p.name, color: p.color })}
+              onDelete={() => removeProject(p)}
+            />
+          ))}
+        </div>
+      )}
+      <ProjectDialog draft={projectDraft} onClose={() => setProjectDraft(null)} onSave={saveProject} />
     </div>
   );
 }
