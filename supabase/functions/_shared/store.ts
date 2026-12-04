@@ -153,13 +153,27 @@ export function supabaseStore(db: SupabaseClient): Store {
       const tasks = check(
         await db
           .from("tasks")
-          .select("title, priority, due_date, projects(name)")
+          .select("id, title, priority, due_date, estimate_min, projects(name)")
           .eq("user_id", userId)
           .eq("done", false)
           .lte("due_date", localDate)
           .order("due_date")
-      ) as unknown as { title: string; priority: "high" | "medium" | "low"; due_date: string; projects: { name: string } | null }[];
-      const toTask = (t: (typeof tasks)[number]) => ({ title: t.title, priority: t.priority, dueDate: t.due_date, project: t.projects?.name ?? "" });
+      ) as unknown as {
+        id: number;
+        title: string;
+        priority: "high" | "medium" | "low";
+        due_date: string;
+        estimate_min: number | null;
+        projects: { name: string } | null;
+      }[];
+      const toTask = (t: (typeof tasks)[number]) => ({
+        id: t.id,
+        title: t.title,
+        priority: t.priority,
+        dueDate: t.due_date,
+        estimate: t.estimate_min,
+        project: t.projects?.name ?? "",
+      });
       const rank = { high: 0, medium: 1, low: 2 };
       const byPriority = (a: { priority: keyof typeof rank }, b: { priority: keyof typeof rank }) => rank[a.priority] - rank[b.priority];
 

@@ -18,6 +18,7 @@ interface TaskRow {
   done: boolean;
   priority: Priority;
   due_date: string | null;
+  estimate_min: number | null;
 }
 
 interface EmailRow {
@@ -54,10 +55,18 @@ export interface WorkspaceData {
   gmail: GmailStatus | null;
 }
 
-const TASK_COLS = "id, project_id, title, done, priority, due_date";
+const TASK_COLS = "id, project_id, title, done, priority, due_date, estimate_min";
 
 export function toTask(r: TaskRow): Task {
-  return { id: r.id, title: r.title, done: r.done, priority: r.priority, dueDate: r.due_date, due: dueLabelFor(r.due_date) };
+  return {
+    id: r.id,
+    title: r.title,
+    done: r.done,
+    priority: r.priority,
+    dueDate: r.due_date,
+    due: dueLabelFor(r.due_date),
+    estimate: r.estimate_min ?? null,
+  };
 }
 
 function unwrap<T>({ data, error }: { data: T | null; error: { message: string; code?: string } | null }): T {
@@ -142,6 +151,7 @@ export interface TaskFields {
   done?: boolean;
   priority?: Priority;
   due_date?: string | null;
+  estimate_min?: number | null;
 }
 
 /** Insert a task. Pass `id` to restore a deleted task under its original id (undo). */

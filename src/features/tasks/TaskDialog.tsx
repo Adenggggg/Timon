@@ -12,7 +12,11 @@ export interface TaskDraft {
   project: string;
   priority: Priority;
   due: DueLabel;
+  /** Minutes (15/30/60/120) or null = not estimated */
+  estimate: number | null;
 }
+
+type EstimateValue = "none" | "15" | "30" | "60" | "120";
 
 const DUE_OPTIONS: { value: DueLabel; label: string }[] = [
   { value: "Today", label: "Today" },
@@ -130,6 +134,24 @@ export function TaskDialog({
                   { value: "low", label: "Low" },
                 ]}
               />
+            </div>
+
+            <div>
+              <Label>Time needed</Label>
+              <Tabs<EstimateValue>
+                label="Time needed"
+                className="flex-wrap"
+                value={form.estimate === null ? "none" : (String(form.estimate) as EstimateValue)}
+                onChange={(v) => set("estimate", v === "none" ? null : Number(v))}
+                options={[
+                  { value: "none", label: "Not sure" },
+                  { value: "15", label: "15 min" },
+                  { value: "30", label: "30 min" },
+                  { value: "60", label: "1 h" },
+                  { value: "120", label: "2 h+" },
+                ]}
+              />
+              <p className="text-xs text-muted-foreground mt-1.5">Helps Timon suggest what fits before your next meeting.</p>
             </div>
           </div>
 

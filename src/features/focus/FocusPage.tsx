@@ -34,6 +34,9 @@ import { useTaskActions } from "@/features/tasks/TaskActionsContext";
 import { TaskMenu } from "@/features/tasks/TaskMenu";
 import { useCalendar } from "@/features/calendar/useCalendar";
 import { NowLine, TodaySchedule } from "@/features/calendar/TodaySchedule";
+import { EstimateChip } from "@/components/EstimateChip";
+import { useNowPlan } from "./useNowPlan";
+import { FitLine } from "./FitLine";
 
 const panel = "rounded-xl border bg-card shadow-xs";
 
@@ -66,6 +69,7 @@ function TaskRow({ task, index }: { task: FocusTask; index?: number }) {
         <div className="flex items-center gap-2 mt-1 flex-wrap">
           <ProjectTag name={task.project} color={task.color} />
           <DueChip due={task.due} done={task.done} />
+          {!task.done && <EstimateChip minutes={task.estimate} />}
         </div>
       </div>
       {!task.done && <PriorityBadge priority={task.priority} className="hidden sm:inline-flex" />}
@@ -82,7 +86,10 @@ export default function FocusPage() {
   const { open, done } = useFocusPlan();
   const [showDone, setShowDone] = useState(false);
 
-  const [next, ...queue] = open;
+  // Up next = the most urgent task that fits before your next meeting (see useNowPlan).
+  const nowPlan = useNowPlan(open, calendar.state, calendar.now);
+  const next = nowPlan.pick?.task;
+  const queue = open.filter((t) => t.id !== next?.id);
   const soon = queue.slice(0, 3);
   const later = queue.slice(3);
 
@@ -157,7 +164,10 @@ export default function FocusPage() {
                   <ProjectTag name={next.project} color={next.color} />
                   <DueChip due={next.due} />
                   <PriorityBadge priority={next.priority} />
+                  <EstimateChip minutes={next.estimate} />
                 </div>
+
+                <FitLine task={next} plan={nowPlan} />
 
                 {related.length > 0 && (
                   <div className="mt-5 rounded-xl bg-muted/60 border border-border/60 divide-y divide-border/60">
@@ -265,7 +275,7 @@ export default function FocusPage() {
 
         {/* Right rail */}
         <aside className="space-y-4 min-w-0">
-          <TodaySchedule state={calendar.state} now={calendar.now} />
+          <TodaySchedule state={calendar.state} now={calendar.now} plan={nowPlan.plan} />
 
           <div className={cn(panel, "p-5 flex items-center gap-5")}>
             <ProgressRing value={percentDone} />

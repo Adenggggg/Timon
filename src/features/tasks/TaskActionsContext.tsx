@@ -11,6 +11,8 @@ interface TaskActions {
   snooze: (task: Task, until: DueLabel) => void;
   edit: (task: Task, project: string) => void;
   create: (defaults?: Partial<TaskDraft>) => void;
+  /** Set or clear a task's time estimate (minutes). */
+  setEstimate: (task: Task, estimate: number | null) => void;
 }
 
 const TaskActionsContext = createContext<TaskActions | undefined>(undefined);
@@ -62,9 +64,10 @@ export function TaskActionsProvider({ children }: { children: ReactNode }) {
         });
       },
       edit: (task, project) =>
-        setDraft({ id: task.id, title: task.title, project, priority: task.priority, due: task.due }),
+        setDraft({ id: task.id, title: task.title, project, priority: task.priority, due: task.due, estimate: task.estimate }),
       create: (defaults) =>
-        setDraft({ title: "", project: defaultProject, priority: "medium", due: "Today", ...defaults }),
+        setDraft({ title: "", project: defaultProject, priority: "medium", due: "Today", estimate: null, ...defaults }),
+      setEstimate: (task, estimate) => ws.updateTask(task.id, { estimate }),
     }),
     [ws, toast, defaultProject]
   );
@@ -85,7 +88,7 @@ export function TaskActionsProvider({ children }: { children: ReactNode }) {
       ws.addTask(d);
       toast({ message: `Added to ${d.project}` });
     } else {
-      ws.updateTask(d.id, { title: d.title, project: d.project, priority: d.priority, due: d.due });
+      ws.updateTask(d.id, { title: d.title, project: d.project, priority: d.priority, due: d.due, estimate: d.estimate });
     }
     setDraft(null);
   }

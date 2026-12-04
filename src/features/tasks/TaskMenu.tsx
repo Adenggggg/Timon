@@ -1,6 +1,7 @@
-import { MoreHorizontal, Pencil, Trash2, AlarmClock, CalendarClock, CalendarArrowUp, Undo2 } from "lucide-react";
+import { MoreHorizontal, Pencil, Trash2, AlarmClock, CalendarClock, CalendarArrowUp, Undo2, Timer } from "lucide-react";
 import type { DueLabel, Task } from "@/data/model";
 import { Menu, type MenuEntry } from "@/components/Menu";
+import { ESTIMATES, estimateLabel } from "@/lib/plan";
 import { cn } from "@/lib/utils";
 import { useTaskActions } from "./TaskActionsContext";
 
@@ -25,6 +26,16 @@ export function TaskMenu({ task, project, className }: { task: Task; project: st
       if (s.due !== task.due) {
         entries.push({ type: "item", label: s.label, icon: s.icon, onSelect: () => actions.snooze(task, s.due) });
       }
+    }
+    entries.push({ type: "separator" }, { type: "label", label: "Time needed" });
+    for (const min of ESTIMATES) {
+      entries.push({
+        type: "item",
+        label: estimateLabel(min)!,
+        icon: Timer,
+        hint: task.estimate === min ? "✓" : undefined,
+        onSelect: () => actions.setEstimate(task, task.estimate === min ? null : min),
+      });
     }
   }
   entries.push({ type: "separator" }, { type: "item", label: "Delete", icon: Trash2, danger: true, onSelect: () => actions.remove(task) });

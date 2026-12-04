@@ -9,6 +9,7 @@ import { PageHeader } from "@/components/PageHeader";
 import { PriorityBadge } from "@/components/PriorityBadge";
 import { TaskCheck } from "@/components/TaskCheck";
 import { DueChip } from "@/components/DueChip";
+import { EstimateChip } from "@/components/EstimateChip";
 import { Tabs } from "@/components/Tabs";
 import { Button } from "@/components/ui/button";
 import { useTaskActions } from "@/features/tasks/TaskActionsContext";
@@ -77,6 +78,7 @@ function ProjectCard({ project }: { project: Project }) {
               {t.title}
             </button>
             <DueChip due={t.due} done={t.done} className="hidden sm:inline-flex" />
+            {!t.done && <EstimateChip minutes={t.estimate} className="hidden sm:inline-flex" />}
             {!t.done && <PriorityBadge priority={t.priority} />}
             <TaskMenu task={t} project={project.name} />
           </li>

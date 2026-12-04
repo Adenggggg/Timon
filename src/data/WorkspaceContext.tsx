@@ -12,6 +12,7 @@ export interface TaskInput {
   project: string;
   priority?: Priority;
   due?: DueLabel;
+  estimate?: number | null;
 }
 
 export interface TaskPatch {
@@ -23,6 +24,8 @@ export interface TaskPatch {
   /** Exact date (wins over `due`), e.g. when undoing a snooze. */
   dueDate?: string | null;
   done?: boolean;
+  /** Minutes (15/30/60/120) or null to clear. */
+  estimate?: number | null;
 }
 
 /** Everything needed to put a deleted task back exactly where it was. */
@@ -179,6 +182,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       if (patch.title !== undefined) fields.title = patch.title;
       if (patch.priority !== undefined) fields.priority = patch.priority;
       if (patch.done !== undefined) fields.done = patch.done;
+      if (patch.estimate !== undefined && patch.estimate !== task.estimate) fields.estimate_min = patch.estimate;
       if (patch.dueDate !== undefined) fields.due_date = patch.dueDate;
       else if (patch.due !== undefined && patch.due !== task.due) fields.due_date = dueDateFor(patch.due);
       const target = patch.project && patch.project !== found.project.name ? projects.find((p) => p.name === patch.project) : undefined;
@@ -191,6 +195,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         priority: fields.priority ?? task.priority,
         done: fields.done ?? task.done,
         dueDate: fields.due_date !== undefined ? fields.due_date : task.dueDate,
+        estimate: fields.estimate_min !== undefined ? fields.estimate_min : task.estimate,
       };
       updated.due = dueLabelFor(updated.dueDate);
 
@@ -217,15 +222,15 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         if (t) patchTask(taskId, { done: !t.done });
       },
 
-      addTask: ({ title, project, priority = "medium", due = "This week" }) => {
+      addTask: ({ title, project, priority = "medium", due = "This week", estimate = null }) => {
         const pid = projectId(project) ?? projects[projects.length - 1]?.id;
         if (pid === undefined) return;
         const id = tempId.current--;
         const dueDate = dueDateFor(due);
-        const optimistic: Task = { id, title, priority, done: false, dueDate, due: dueLabelFor(dueDate) };
+        const optimistic: Task = { id, title, priority, done: false, dueDate, due: dueLabelFor(dueDate), estimate };
         setProjects((ps) => ps.map((p) => (p.id === pid ? { ...p, tasks: [...p.tasks, optimistic] } : p)));
 
-        const insert = api.insertTask({ project_id: pid, title, priority, due_date: dueDate });
+        const insert = api.insertTask({ project_id: pid, title, priority, due_date: dueDate, estimate_min: estimate });
         const idPromise = insert.then((t) => t.id);
         idPromise.catch(() => {}); // failure is reported below; this copy just must not be "unhandled"
         pendingIds.current.set(id, idPromise);
@@ -269,6 +274,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
             done: task.done,
             priority: task.priority,
             due_date: task.dueDate,
+            estimate_min: task.estimate,
           })
         );
       },

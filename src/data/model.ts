@@ -49,6 +49,8 @@ export interface Task {
   dueDate: string | null;
   /** Derived from dueDate */
   due: DueLabel;
+  /** Rough minutes needed (15/30/60/120), or null if not estimated. */
+  estimate: number | null;
 }
 
 /** The user's Gmail connection as visible to the browser (never includes tokens). */

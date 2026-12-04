@@ -1,5 +1,6 @@
 // Morning brief: when it's due, what it says, and how it's encoded for Gmail. Pure logic.
 import type { CalendarEvent } from "./calendar.ts";
+import { estimateLabel, freeBlocks as planBlocks, minutesOf, planDay } from "./plan.ts";
 
 /** Tag in every brief's subject; Gmail sync excludes it so briefs never land in Timon's inbox. */
 export const BRIEF_TAG = "Timon brief";
@@ -7,7 +8,10 @@ export const BRIEF_TAG = "Timon brief";
 export const SEND_WINDOW_MIN = 180;
 
 export interface BriefTask {
+  id?: number;
   title: string;
+  /** Minutes (15/30/60/120) or null */
+  estimate?: number | null;
   project: string;
   priority: "high" | "medium" | "low";
   dueDate: string; // YYYY-MM-DD
@@ -130,6 +134,16 @@ export function composeBrief(
   const meetings = (data.events ?? []).filter((e) => !e.allDay && !e.declined);
   const allDay = (data.events ?? []).filter((e) => e.allDay);
   const gaps = data.events ? freeBlocks(data.events, opts.dayStart, timeZone) : [];
+  // Suggested plan: today's + overdue tasks placed into the 8:00–18:00 free time.
+  const plan = data.events
+    ? planDay(
+        [...data.overdue, ...data.today].map((t, i) => ({ ...t, id: t.id ?? i, dueDate: t.dueDate, estimate: t.estimate ?? null })),
+        planBlocks(data.events, opts.dayStart.getTime() + 8 * 3600_000, opts.dayStart.getTime() + 18 * 3600_000),
+        6
+      )
+    : [];
+  const planLine = (p: (typeof plan)[number]) =>
+    `${fmtTime(new Date(p.start).toISOString(), timeZone)}  ${p.task.title} (${estimateLabel(minutesOf(p.task))})`;
 
   // Events marked "free" (reminders, holds) are listed but don't count as meetings.
   const meetingCount = meetings.filter((e) => !e.free).length;
@@ -152,6 +166,7 @@ export function composeBrief(
     if (gaps.length) T.push(`  Free: ${gaps.map((g) => g.label).join(", ")}`);
     T.push("");
   }
+  if (plan.length) T.push("SUGGESTED PLAN", ...plan.map((p) => `  ${planLine(p)}`), "");
   if (data.overdue.length) T.push("OVERDUE", ...data.overdue.map((t) => `  - ${taskLine(t)}`), "");
   T.push("DUE TODAY", ...(data.today.length ? data.today.map((t) => `  - ${taskLine(t)}`) : ["  Nothing due today."]), "");
   if (data.waiting.length) T.push("WAITING ON YOU", ...data.waiting.map((e) => `  - ${e.from}: ${e.subject}`), "");
@@ -190,6 +205,19 @@ export function composeBrief(
     );
     if (gaps.length) H.push(`<p style="margin:8px 0 0;color:#6b7280">Free: ${gaps.map((g) => esc(g.label)).join(", ")}</p>`);
   }
+  if (plan.length)
+    H.push(
+      h2("Suggested plan"),
+      ul(
+        plan.map((p) =>
+          li(
+            `<span style="color:#6b7280;display:inline-block;min-width:72px">${esc(fmtTime(new Date(p.start).toISOString(), timeZone))}</span>${esc(
+              p.task.title
+            )} <span style="color:#6b7280">· ${esc(estimateLabel(minutesOf(p.task)) ?? "")}</span>`
+          )
+        )
+      )
+    );
   if (data.overdue.length) H.push(h2("Overdue"), ul(data.overdue.map(taskHtml)));
   H.push(h2("Due today"), data.today.length ? ul(data.today.map(taskHtml)) : muted("Nothing due today."));
   if (data.waiting.length)

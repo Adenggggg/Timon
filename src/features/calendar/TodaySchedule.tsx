@@ -9,6 +9,7 @@ import { useToast } from "@/components/Toast";
 import { cn } from "@/lib/utils";
 import { dayStart, eventsBetween, formatDuration, formatTime, matchProject, nowState, startsIn } from "@/lib/schedule";
 import type { CalendarState } from "./useCalendar";
+import { estimateLabel, minutesOf, type PlanItem, type PlanTask } from "@/lib/plan";
 
 const panel = "rounded-xl border bg-card shadow-xs";
 /** Show the "Join" button from this many minutes before start. */
@@ -98,7 +99,16 @@ function EventRow({ e, now, state }: { e: CalendarEvent; now: Date; state: Retur
 }
 
 /** "Today" card on Focus: your meetings, what's happening now, and free time. */
-export function TodaySchedule({ state, now }: { state: CalendarState; now: Date }) {
+export function TodaySchedule({
+  state,
+  now,
+  plan = [],
+}: {
+  state: CalendarState;
+  now: Date;
+  /** Suggested tasks for today's free time (from useNowPlan). */
+  plan?: PlanItem<PlanTask>[];
+}) {
   const { connectGmail } = useWorkspace();
   const toast = useToast();
   const [connecting, setConnecting] = useState(false);
@@ -182,6 +192,22 @@ export function TodaySchedule({ state, now }: { state: CalendarState; now: Date 
               <EventRow key={e.id} e={e} now={now} state={s} />
             ))}
           </ul>
+        )}
+        {plan.length > 0 && (
+          <div className="mt-3 pt-3 border-t" aria-label="Suggested plan">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground mb-2">Suggested plan</p>
+            <ol className="space-y-1.5">
+              {plan.map((p) => (
+                <li key={`${p.task.id}-${p.start}`} className="flex items-baseline gap-3 text-sm">
+                  <span className="w-[4.25rem] shrink-0 text-xs text-muted-foreground tabular">{formatTime(new Date(p.start))}</span>
+                  <span className="flex-1 min-w-0 truncate" title={p.task.title}>
+                    {p.task.title}
+                  </span>
+                  <span className="text-xs text-muted-foreground shrink-0">{estimateLabel(minutesOf(p.task))}</span>
+                </li>
+              ))}
+            </ol>
+          </div>
         )}
         <p className="text-xs text-muted-foreground mt-3 pt-3 border-t">
           {firstTomorrow ? (

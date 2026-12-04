@@ -131,6 +131,16 @@ Setup: add the scope `https://www.googleapis.com/auth/gmail.send` under **Google
 `supabase/migrations/20261204000000_morning_brief.sql` (it enables `pg_cron` and `pg_net`), deploy the `gmail`,
 `gmail-callback` and `cron` functions, then **Allow sending** in Settings.
 
+## Time-aware Up next
+
+Tasks can carry a rough estimate (15 min, 30 min, 1 h, 2 h+; unestimated counts as 30 min). With Calendar connected,
+**Up next** is the most urgent task that fits before your next meeting; if the most urgent one is too big, a smaller
+task that fits is suggested and Focus says when the bigger one can happen. The **Today** card and the morning brief
+include a **suggested plan** that fills today's free time (until 6 PM) with tasks in priority order.
+
+The planner lives in `supabase/functions/_shared/plan.ts` and is shared by the app (`src/lib/plan.ts` re-exports it)
+and the morning brief, so both always agree. Migration: `20261205000000_task_estimates.sql`.
+
 ## How data flows
 
 - `src/lib/supabase.ts` — the Supabase client.
