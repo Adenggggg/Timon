@@ -2,7 +2,8 @@
 // Data now lives in Supabase (see supabase/migrations and src/data/api.ts).
 
 export type Priority = "high" | "medium" | "low";
-export type ProjectColor = "coral" | "blue" | "amber" | "teal";
+export type ProjectColor = "coral" | "blue" | "amber" | "teal" | "violet" | "rose" | "emerald" | "slate";
+export const PROJECT_COLORS: ProjectColor[] = ["coral", "amber", "emerald", "teal", "blue", "violet", "rose", "slate"];
 /** Friendly, relative due label derived from a task's real due date (see lib/dates.ts). "Yesterday" means overdue. */
 export type DueLabel = "Yesterday" | "Today" | "Tomorrow" | "Friday" | "This week" | "Next week" | "Later";
 export type Channel = "Slack" | "SMS" | "WhatsApp";
@@ -93,7 +94,6 @@ export interface Project {
   id: number;
   name: string;
   color: ProjectColor;
-  dueSoon: boolean;
   tasks: Task[];
 }
 
@@ -129,7 +129,42 @@ export const colorMap: Record<
     dot: "bg-teal-500",
     bar: "bg-teal-500",
   },
+  violet: {
+    bg: "bg-violet-50 dark:bg-violet-500/10",
+    text: "text-violet-700 dark:text-violet-300",
+    border: "border-violet-200 dark:border-violet-500/25",
+    dot: "bg-violet-500",
+    bar: "bg-violet-500",
+  },
+  rose: {
+    bg: "bg-rose-50 dark:bg-rose-500/10",
+    text: "text-rose-700 dark:text-rose-300",
+    border: "border-rose-200 dark:border-rose-500/25",
+    dot: "bg-rose-500",
+    bar: "bg-rose-500",
+  },
+  emerald: {
+    bg: "bg-emerald-50 dark:bg-emerald-500/10",
+    text: "text-emerald-700 dark:text-emerald-300",
+    border: "border-emerald-200 dark:border-emerald-500/25",
+    dot: "bg-emerald-500",
+    bar: "bg-emerald-500",
+  },
+  slate: {
+    bg: "bg-slate-100 dark:bg-slate-500/15",
+    text: "text-slate-700 dark:text-slate-300",
+    border: "border-slate-200 dark:border-slate-500/30",
+    dot: "bg-slate-500",
+    bar: "bg-slate-500",
+  },
 };
+
+/** A project is "due soon" when it has an open task due within 2 days (or overdue). */
+export function isDueSoon(p: Project, today: string): boolean {
+  const [y, m, d] = today.split("-").map(Number);
+  const limit = new Date(Date.UTC(y, m - 1, d + 2)).toISOString().slice(0, 10);
+  return p.tasks.some((t) => !t.done && t.dueDate !== null && t.dueDate <= limit);
+}
 
 export const priorityStyle: Record<Priority, string> = {
   high: "text-red-700 bg-red-50 ring-red-600/15 dark:text-red-300 dark:bg-red-500/10 dark:ring-red-400/20",

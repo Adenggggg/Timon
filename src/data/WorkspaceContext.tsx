@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AlertTriangle, Loader2 } from "lucide-react";
-import type { Email, GmailStatus, Message, Project, Task, Priority, DueLabel } from "./model";
+import type { Email, GmailStatus, Message, Project, Task, Priority, DueLabel, ProjectColor } from "./model";
 import { plural } from "@/lib/format";
 import * as api from "./api";
 import { dueDateFor, dueLabelFor } from "@/lib/dates";
@@ -50,6 +50,13 @@ interface WorkspaceValue {
   markAllEmailsRead: () => void;
   markAllMessagesRead: () => void;
   resetDemoData: () => Promise<void>;
+
+  /** Create a project; rejects with a readable message (e.g. duplicate name). */
+  addProject: (name: string, color: ProjectColor) => Promise<void>;
+  /** Rename and/or recolor; rejects with a readable message. */
+  updateProject: (id: number, fields: { name?: string; color?: ProjectColor }) => Promise<void>;
+  /** Delete a project and all its tasks (no undo; the UI confirms first). */
+  deleteProject: (id: number) => Promise<void>;
 
   /** null when Gmail isn't connected. */
   gmail: GmailStatus | null;
@@ -298,6 +305,20 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         const ids = messages.filter((m) => m.unread).map((m) => m.id);
         setMessages((ms) => ms.map((m) => ({ ...m, unread: false })));
         persist(() => api.setMessagesUnread(ids, false));
+      },
+
+      addProject: async (name, color) => {
+        const created = await api.insertProject({ name: name.trim(), color });
+        setProjects((ps) => [...ps, created]);
+      },
+      updateProject: async (id, fields) => {
+        const clean = { ...fields, ...(fields.name !== undefined ? { name: fields.name.trim() } : {}) };
+        await api.updateProject(id, clean);
+        setProjects((ps) => ps.map((p) => (p.id === id ? { ...p, ...clean } : p)));
+      },
+      deleteProject: async (id) => {
+        await api.deleteProject(id);
+        setProjects((ps) => ps.filter((p) => p.id !== id));
       },
 
       resetDemoData: async () => {

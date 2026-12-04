@@ -8,7 +8,6 @@ interface ProjectRow {
   id: number;
   name: string;
   color: ProjectColor;
-  due_soon: boolean;
 }
 
 interface TaskRow {
@@ -88,7 +87,7 @@ function unwrap<T>({ data, error }: { data: T | null; error: { message: string; 
 export async function fetchWorkspace(): Promise<WorkspaceData> {
   const client = db();
   const [p, t, e, m, gmail] = await Promise.all([
-    client.from("projects").select("id, name, color, due_soon").order("id"),
+    client.from("projects").select("id, name, color").order("id"),
     client.from("tasks").select(TASK_COLS).order("id"),
     client
       .from("emails")
@@ -112,7 +111,6 @@ export async function fetchWorkspace(): Promise<WorkspaceData> {
       id: r.id,
       name: r.name,
       color: r.color,
-      dueSoon: r.due_soon,
       tasks: taskRows.filter((x) => x.project_id === r.id).map(toTask),
     })),
     gmail,
@@ -313,4 +311,29 @@ export function browserTimeZone(): string | undefined {
   } catch {
     return undefined;
   }
+}
+
+// ───────── Projects ─────────
+
+function projectError(e: { message: string; code?: string } | null) {
+  if (e?.code === "23505") return new Error("You already have a project with that name.");
+  return e ? new Error(e.message) : null;
+}
+
+export async function insertProject(fields: { name: string; color: ProjectColor }): Promise<Project> {
+  const { data, error } = await db().from("projects").insert(fields).select("id, name, color").single();
+  const err = projectError(error);
+  if (err) throw err;
+  const r = data as ProjectRow;
+  return { id: r.id, name: r.name, color: r.color, tasks: [] };
+}
+
+export async function updateProject(id: number, fields: { name?: string; color?: ProjectColor }): Promise<void> {
+  const err = projectError((await db().from("projects").update(fields).eq("id", id)).error);
+  if (err) throw err;
+}
+
+/** Deletes the project and (by cascade) all of its tasks. */
+export async function deleteProject(id: number): Promise<void> {
+  unwrap(await db().from("projects").delete().eq("id", id));
 }

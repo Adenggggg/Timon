@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from "react";
 import { Plus, ChevronDown, Flame } from "lucide-react";
 import { useWorkspace } from "@/data/WorkspaceContext";
-import { colorMap, type Project } from "@/data/model";
+import { colorMap, isDueSoon, type Project } from "@/data/model";
+import { toISODate } from "@/lib/dates";
 import { byUrgency } from "@/features/focus/useFocusPlan";
 import { cn } from "@/lib/utils";
 import { plural } from "@/lib/format";
@@ -49,7 +50,7 @@ function ProjectCard({ project }: { project: Project }) {
               {open.length ? `${plural(open.length, "open task")}` : "All done"}
             </p>
           </div>
-          {project.dueSoon && open.length > 0 && (
+          {isDueSoon(project, toISODate(new Date())) && (
             <span className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full bg-red-50 text-red-700 dark:bg-red-500/10 dark:text-red-300">
               <Flame size={11} /> Due soon
             </span>
@@ -126,8 +127,9 @@ export default function ProjectsPage() {
 
   const all = projects.flatMap((p) => p.tasks);
   const openCount = all.filter((t) => !t.done).length;
-  const soonCount = projects.filter((p) => p.dueSoon).length;
-  const visible = projects.filter((p) => filter === "all" || p.dueSoon);
+  const today = toISODate(new Date());
+  const soonCount = projects.filter((p) => isDueSoon(p, today)).length;
+  const visible = projects.filter((p) => filter === "all" || isDueSoon(p, today));
 
   return (
     <div className="max-w-6xl mx-auto">
