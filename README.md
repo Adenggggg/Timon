@@ -36,8 +36,7 @@ Find the URL and key under **Project Settings → API**. Use the publishable (or
 safe in the browser because row-level security limits every query to the signed-in user's own rows.
 **Never** put the `service_role` / secret key in `.env.local`.
 
-New accounts are seeded with sample projects, tasks, email and messages (there is no real Gmail/Slack sync yet).
-**Settings → Reset demo data** restores that sample set.
+New accounts start with a Personal project and a little sample email and messages (until Gmail/Slack are connected).
 
 ## Private by design
 
@@ -140,6 +139,14 @@ include a **suggested plan** that fills today's free time (until 6 PM) with task
 
 The planner lives in `supabase/functions/_shared/plan.ts` and is shared by the app (`src/lib/plan.ts` re-exports it)
 and the morning brief, so both always agree. Migration: `20261205000000_task_estimates.sql`.
+
+## Projects
+
+Manage projects on the **Projects** page: **New project** (name + one of eight colors), and each project's **⋯** menu
+for **Edit name & color** or **Delete** (asks for confirmation and deletes the project's tasks; the last project can't
+be deleted). **Due soon** is computed: a project with open tasks due within two days, or overdue. New accounts start
+with a single **Personal** project. Migration: `20261206000000_project_management.sql` (also removed the sample
+projects and the old "Reset demo data").
 
 ## How data flows
 
